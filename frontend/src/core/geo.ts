@@ -1,4 +1,4 @@
-import type { Boundary, LonLat } from "./types";
+import type { Boundary, LonLat, Position } from "./types";
 
 /** auf 6 Nachkommastellen (ca. 10 cm) */
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
@@ -7,6 +7,13 @@ export const toPosition = (lat: number, lon: number): { lat: number; lon: number
   Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0)
     ? { lat: round(lat), lon: round(lon) }
     : null;
+
+/** Entfernung in Metern */
+export const distance = (a: Position, b: Position): number => {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lon - a.lon) * rad) / 2) ** 2;
+  return 2 * 6_371_008.8 * Math.asin(Math.sqrt(h));
+};
 
 /** Fläche in Hektar (Kugel mit mittlerem Erdradius; für Reviergrößen genau genug) */
 export const areaHa = (boundary: Boundary): number => {

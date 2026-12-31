@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.5.0
+
+* Strecke: Wildart, Altersklasse, Gewicht, Einrichtung oder Schussposition, Fundort auf der Karte, Entfernung dazwischen
+* Fotos: Datum, Uhrzeit und Fundort kommen aus dem Bild; gespeichert wird auf rund 2 MB verkleinert und ohne Metadaten
+* Eigene Strecke für andere freigeben, einzelne Stücke davon ausnehmen. Administratoren sehen alles, ändern kann nur der Besitzer
+* Strecke auf der Karte, je Jagdjahr oder gesamt
+* Handy: Navigation unten; Farbschema und Abmelden unter Konto
+
 ## 0.4.0
 
 * Aufgaben je Einrichtung oder fürs ganze Revier: Material und Werkzeug, Zuständige, Fälligkeit, Abhaken; Zahl offener Aufgaben am Pin

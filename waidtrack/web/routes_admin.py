@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import parcels, security
-from ..models import AuditEntry, Membership, Role, Territory, User
+from ..models import AuditEntry, Harvest, Membership, Role, Territory, User
 from ..permissions import PERMISSIONS
 from ..schemas import (
     AuditOut, LinkOut, ParcelDistrict, ParcelStatus, PermissionOut, RoleIn, RoleOut, SystemSettings, TerritoryIn,
@@ -109,6 +109,8 @@ def delete_user(user_id: int, request: Request, auth: Admin, db: Db):
     user = _get(db, User, user_id, "Benutzer")
     if user.is_admin and user.active:
         _keep_an_admin(db, user)
+    if db.scalar(select(Harvest.id).where(Harvest.owner_id == user_id).limit(1)) is not None:
+        raise HTTPException(409, "Zu diesem Benutzer gehört eine Strecke. Bitte deaktivieren statt löschen.")
     security.audit(db, "user.deleted", username=auth.user.username, detail=user.username, ip=client_ip(request))
     db.delete(user)
     db.commit()

@@ -27,7 +27,7 @@ def _task(db: Session, access: Access, task_id: int) -> Task:
     return row
 
 
-def _members(territory_id: int):
+def members(territory_id: int):
     """Wer Aufgaben bekommen kann: Mitglieder des Reviers und Administratoren"""
     member = select(Membership.user_id).where(Membership.territory_id == territory_id)
     return select(User).where(User.active, or_(User.is_admin, User.id.in_(member))).order_by(User.display_name)
@@ -40,15 +40,15 @@ def _apply(db: Session, access: Access, row: Task, body: TaskIn) -> None:
             raise HTTPException(422, "Einrichtung nicht gefunden")
     # wer inzwischen nicht mehr dabei ist, darf beim Bearbeiten stehen bleiben
     if body.assignee_id is not None and body.assignee_id != row.assignee_id:
-        if db.scalar(_members(access.territory.id).where(User.id == body.assignee_id)) is None:
+        if db.scalar(members(access.territory.id).where(User.id == body.assignee_id)) is None:
             raise HTTPException(422, "Diese Person gehört nicht zum Revier")
     for key, value in body.model_dump().items():
         setattr(row, key, value)
 
 
 @router.get("/members", response_model=list[MemberOut])
-def list_members(access: Member, db: Db):
-    return db.scalars(_members(access.territory.id)).all()
+def listmembers(access: Member, db: Db):
+    return db.scalars(members(access.territory.id)).all()
 
 
 @router.get("/tasks", response_model=list[TaskOut])

@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
 from ..config import get_settings
-from . import routes_admin, routes_auth, routes_tasks, routes_territory
+from . import routes_admin, routes_auth, routes_harvest, routes_tasks, routes_territory
 from .middleware import SecurityMiddleware
 
 
@@ -19,7 +19,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(SecurityMiddleware, settings=settings)
 
-    for module in (routes_auth, routes_admin, routes_territory, routes_tasks):
+    for module in (routes_auth, routes_admin, routes_territory, routes_tasks, routes_harvest):
         app.include_router(module.router)
 
     @app.get("/api/health")

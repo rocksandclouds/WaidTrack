@@ -83,5 +83,8 @@ Denselben Befehl in der Container-Konsole ausführen oder `bash /opt/waidtrack/d
 ## Sicherung
 
 Täglich nach `/opt/waidtrack/data/backups`. Die Dateien enthalten auch die 2FA-Schlüssel, also vertraulich behandeln.
+
+Fotos der Strecke liegen in `/opt/waidtrack/data/photos` und sind **nicht** in dieser Sicherung. Sie sichert nur ein Backup des ganzen
+Containers (Proxmox) oder eine Kopie des Ordners.
 Zurückspielen: `systemctl stop waidtrack && waidtrack restore <datei> && waidtrack migrate && systemctl start waidtrack`
 Geladene Flurstücke (`data/parcels`) sind nicht dabei; sie lassen sich unter Verwaltung → Einstellungen neu laden.

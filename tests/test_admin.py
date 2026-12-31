@@ -5,7 +5,7 @@ from fastapi.routing import APIRoute
 
 from waidtrack.db import session_scope
 from waidtrack.models import User, UserSession
-from waidtrack.web import routes_admin, routes_auth, routes_tasks, routes_territory
+from waidtrack.web import routes_admin, routes_auth, routes_harvest, routes_tasks, routes_territory
 from waidtrack.web.deps import Auth, admin_auth, current_auth, signed_in, territory_access
 
 PUBLIC = {
@@ -21,7 +21,7 @@ def test_every_route_is_protected(app):
             yield from calls(d)
 
     # neuere FastAPI-Versionen verschachteln eingebundene Router, deshalb die Router selbst prüfen
-    routes = [r for m in (routes_auth, routes_admin, routes_territory, routes_tasks) for r in m.router.routes]
+    routes = [r for m in (routes_auth, routes_admin, routes_territory, routes_tasks, routes_harvest) for r in m.router.routes]
     routes += [r for r in app.routes if isinstance(r, APIRoute)]
     documented = {p for p in app.openapi()["paths"] if p.startswith("/api/")}
     assert documented <= {r.path for r in routes}, "neuen Router hier eintragen"

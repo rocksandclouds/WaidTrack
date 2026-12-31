@@ -1,3 +1,4 @@
+import secrets
 from datetime import date, datetime, timezone
 
 from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
@@ -173,6 +174,73 @@ class Task(Base):
     @property
     def done_by_name(self) -> str | None:
         return self.done_by and self.done_by.display_name
+
+
+class Harvest(Base):
+    """Erlegtes Stück. Gehört einem Benutzer; Feldnamen wie WaidLabel `animals`."""
+
+    __tablename__ = "harvest"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # feste Kennung für WaidLabel (SQLite vergibt die id nach dem Löschen neu)
+    uid: Mapped[str] = mapped_column(String(32), unique=True, default=lambda: secrets.token_hex(16))
+    territory_id: Mapped[int] = mapped_column(ForeignKey("territories.id", ondelete="CASCADE"), index=True)
+    # kein CASCADE: wer eine Strecke hat, wird deaktiviert statt gelöscht
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    species: Mapped[str] = mapped_column(String(200))
+    # m, w oder unbekannt
+    sex: Mapped[str | None] = mapped_column(String(1), nullable=True)
+    animal_type: Mapped[str] = mapped_column(String(100), default="")
+    harvested_on: Mapped[date] = mapped_column(Date, index=True)
+    # HH:MM, Ortszeit
+    harvested_at: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    hunter: Mapped[str] = mapped_column(String(200), default="")
+    # Einrichtung, von der geschossen wurde; place hält ihren Namen, falls sie gelöscht wird
+    facility_id: Mapped[int | None] = mapped_column(ForeignKey("facilities.id", ondelete="SET NULL"), index=True)
+    place: Mapped[str] = mapped_column(String(200), default="")
+    # Schussposition ohne Einrichtung (Pirsch)
+    shot_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    shot_lon: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Fundort
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lon: Mapped[float | None] = mapped_column(Float, nullable=True)
+    dressed_weight_g: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    # von der Freigabe ausgenommen
+    private: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
+
+    owner: Mapped[User] = relationship(lazy="joined")
+    photos: Mapped[list["HarvestPhoto"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", order_by="HarvestPhoto.id"
+    )
+
+    @property
+    def owner_name(self) -> str:
+        return self.owner.display_name
+
+
+class HarvestPhoto(Base):
+    """Foto zu einem Stück; die Bilder liegen als Dateien in `data/photos` (siehe photos.py)"""
+
+    __tablename__ = "harvest_photos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    harvest_id: Mapped[int] = mapped_column(ForeignKey("harvest.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(32), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
+
+
+class HarvestShare(Base):
+    """owner gibt viewer die eigene Strecke in diesem Revier frei (ohne als privat markierte Stücke)"""
+
+    __tablename__ = "harvest_shares"
+    __table_args__ = (UniqueConstraint("territory_id", "owner_id", "viewer_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    territory_id: Mapped[int] = mapped_column(ForeignKey("territories.id", ondelete="CASCADE"))
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    viewer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
 
 
 class Role(Base):

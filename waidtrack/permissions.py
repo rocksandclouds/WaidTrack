@@ -2,6 +2,7 @@
 
 Lesen von Karte, Einrichtungen, Aufgaben und Wind darf jedes Mitglied eines Reviers.
 Fremde Strecken sieht nur, wem sie der Besitzer freigibt – dafür gibt es bewusst kein Recht.
+Ausnahme: Administratoren (users.is_admin) sehen alle Strecken, ändern können sie nur die eigene.
 """
 
 PERMISSIONS: dict[str, str] = {

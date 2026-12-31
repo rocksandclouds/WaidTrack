@@ -10,11 +10,12 @@
   import { FACILITY_KINDS } from "../core/facilities";
   import { areaHa, type BoundaryFormat, formatBoundary, parseBoundary, toPosition } from "../core/geo";
   import { boundaryLayer, createMap, facilityIcon, L, toLatLngs } from "../core/map";
+  import { formatDay, harvestTitle, huntingYear } from "../core/harvest";
   import { router } from "../core/router.svelte";
   import { session } from "../core/session.svelte";
-  import { byUrgency } from "../core/tasks";
+  import { byUrgency, today } from "../core/tasks";
   import { toasts } from "../core/toasts.svelte";
-  import type { Boundary, Facility, Task } from "../core/types";
+  import type { Boundary, Facility, Harvest, Task } from "../core/types";
 
   let { territoryId }: { territoryId: number } = $props();
 
@@ -26,6 +27,9 @@
   let tasks = $state.raw<Task[]>([]);
   /** Aufgabe im Formular; "new" = neue für die gewählte Einrichtung */
   let taskEdit = $state.raw<Task | "new" | null>(null);
+  let harvest = $state.raw<Harvest[]>([]);
+  /** Strecke auf der Karte */
+  let harvestView = $state<"none" | "year" | "all">("none");
   let loaded = $state(false);
   let selectedId = $state<number | null>(null);
   let draft = $state<FacilityDraft | null>(null);
@@ -97,14 +101,19 @@
 
   const load = async (m: L.Map) => {
     try {
-      const [t, f, open] = await Promise.all([api.territory(territoryId), api.facilities(territoryId), api.tasks(territoryId)]);
+      const [t, f, open, h] = await Promise.all([api.territory(territoryId), api.facilities(territoryId), api.tasks(territoryId), api.harvest(territoryId)]);
       boundary = t.boundary;
       facilities = f;
       tasks = open;
+      harvest = h.filter((r) => r.lat !== null || r.shot_lat !== null);
       loaded = true;
       // Verweis aus der Aufgabenliste
       const wanted = f.find((x) => x.id === Number(router.query.get("einrichtung")));
-      if (wanted) show(wanted);
+      const piece = harvest.find((r) => r.id === Number(router.query.get("stueck")));
+      if (piece) {
+        harvestView = huntingYear(piece.harvested_on) === huntingYear(today()) ? "year" : "all";
+        m.setView([piece.lat ?? piece.shot_lat!, piece.lon ?? piece.shot_lon!], 17);
+      } else if (wanted) show(wanted);
       else showAll(m);
     } catch (e) {
       toasts.error(e);
@@ -138,6 +147,31 @@
         .bindTooltip(name, { permanent: true, direction: "bottom", className: "wt-name" })
         .on("click", () => {
           if (!draft && !editing) selectedId = f.id;
+        })
+        .addTo(group);
+    }
+    return () => group.remove();
+  });
+
+  // Strecke: Punkt am Fundort, Linie von der Schussposition
+  $effect(() => {
+    if (!map || harvestView === "none" || editing) return;
+    const group = L.featureGroup().addTo(map);
+    const year = huntingYear(today());
+    for (const h of harvest) {
+      if (harvestView === "year" && huntingYear(h.harvested_on) !== year) continue;
+      const seat = facilities.find((f) => f.id === h.facility_id);
+      const from: L.LatLngTuple | null = seat ? [seat.lat, seat.lon] : h.shot_lat !== null ? [h.shot_lat, h.shot_lon!] : null;
+      const at: L.LatLngTuple | null = h.lat !== null ? [h.lat, h.lon!] : from;
+      if (!at) continue;
+      if (from && from !== at) L.polyline([from, at], { color: "#fff", weight: 2, dashArray: "5 5", interactive: false, pmIgnore: true }).addTo(group);
+      const label = document.createElement("span");
+      label.textContent = `${harvestTitle(h)}, ${formatDay(h.harvested_on)}`;
+      L.circleMarker(at, { radius: 8, weight: 3, color: "#fff", fillColor: "#c92a2a", fillOpacity: 1, pmIgnore: true })
+        .bindTooltip(label)
+        .on("click", (e) => {
+          L.DomEvent.stop(e);
+          if (!draft) router.go(`/strecke?stueck=${h.id}`);
         })
         .addTo(group);
     }
@@ -399,6 +433,11 @@
             </button>
           {/each}
         </div>
+        {#if harvest.length}
+          <label class="d-flex align-items-center gap-2 mt-3">Strecke
+            <select class="form-select form-select-sm" bind:value={harvestView}><option value="none">nicht anzeigen</option><option value="year">dieses Jagdjahr</option><option value="all">alle Jahre</option></select>
+          </label>
+        {/if}
         {#if boundary}
           <details class="mt-3 small">
             <summary>Reviergrenze als Datei speichern</summary>

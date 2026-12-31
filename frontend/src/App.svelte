@@ -8,12 +8,15 @@
   import { toasts } from "./core/toasts.svelte";
   import Account from "./pages/Account.svelte";
   import Admin from "./pages/Admin.svelte";
+  import Harvest from "./pages/Harvest.svelte";
   import Home from "./pages/Home.svelte";
   import Login from "./pages/Login.svelte";
   import Tasks from "./pages/Tasks.svelte";
   import SetPassword from "./pages/SetPassword.svelte";
 
   session.load();
+
+  const PAGES = [["/", "Karte", "map"], ["/aufgaben", "Aufgaben", "checklist"], ["/strecke", "Strecke", "pets"]] as const;
 
   const user = $derived(session.user);
   const linkToken = $derived(router.path === "/passwort" ? router.query.get("token") : null);
@@ -30,6 +33,12 @@
 
 {#snippet themeButton(extra = "")}
   <button class="btn btn-outline-secondary {extra}" title="Hell/Dunkel" aria-label="Hell/Dunkel umschalten" onclick={() => theme.toggle()}><Icon icon={theme.current === "dark" ? "light_mode" : "dark_mode"} /></button>
+{/snippet}
+
+{#snippet pages()}
+  {#each PAGES as [path, label, icon] (path)}
+    <a class={["nav-link", { active: router.path === path }]} href="#{path}"><Icon {icon} /><span> {label}</span></a>
+  {/each}
 {/snippet}
 
 {#if linkToken || !user || user.totp_missing}
@@ -58,10 +67,7 @@
     <div class="container flex-nowrap">
       <a class="navbar-brand" href="#/"><Wordmark /></a>
       <div class="d-flex align-items-center gap-2">
-        {#if session.territory}
-          <a class={["nav-link", { active: router.path === "/" }]} href="#/" title="Karte" aria-label="Karte"><Icon icon="map" /><span class="d-none d-md-inline"> Karte</span></a>
-          <a class={["nav-link", { active: router.path === "/aufgaben" }]} href="#/aufgaben" title="Aufgaben" aria-label="Aufgaben"><Icon icon="checklist" /><span class="d-none d-md-inline"> Aufgaben</span></a>
-        {/if}
+        {#if session.territory}<div class="d-none d-md-flex gap-2">{@render pages()}</div>{/if}
         {#if user.is_admin}
           <a class={["nav-link", { active: adminTab }]} href="#/verwaltung" title="Verwaltung" aria-label="Verwaltung"><Icon icon="admin_panel_settings" /><span class="d-none d-md-inline"> Verwaltung</span></a>
         {/if}
@@ -78,9 +84,11 @@
       <Account />
     {:else if adminTab && user.is_admin}<Admin tab={adminTab[1] ?? ""} />
     {:else if router.path === "/aufgaben" && session.territory}<Tasks territoryId={session.territory.id} />
+    {:else if router.path === "/strecke" && session.territory}<Harvest territoryId={session.territory.id} />
     {:else}<Home />{/if}
   </main>
   <footer class="container pb-4 small text-secondary">WaidTrack {__WAIDTRACK_VERSION__}</footer>
+  {#if session.territory}<nav class="wt-tabs d-md-none" aria-label="Seiten">{@render pages()}</nav>{/if}
 {/if}
 
 <div class="wt-toasts" aria-live="polite">

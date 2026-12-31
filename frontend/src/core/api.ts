@@ -1,5 +1,5 @@
 import type {
-  AuditEntry, Boundary, Facility, FacilityInput, Me, Member, Parcel, ParcelInfo, ParcelKind, ParcelStatus, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
+  AuditEntry, Boundary, Facility, FacilityInput, Harvest, HarvestInput, Me, Member, Parcel, ParcelInfo, ParcelKind, ParcelStatus, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
   Task, TaskInput, TotpPolicy, UserInfo, UserInput,
 } from "./types";
 
@@ -32,8 +32,8 @@ const request = async <T>(method: string, path: string, body?: unknown): Promise
     res = await fetch(`/api${path}`, {
       method,
       // X-WaidTrack: CSRF-Schutz, siehe web/middleware.py
-      headers: { "X-WaidTrack": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { "X-WaidTrack": "1", ...(body === undefined ? {} : { "Content-Type": body instanceof Blob ? body.type : "application/json" }) },
+      body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "Keine Verbindung zum Server");
@@ -51,6 +51,10 @@ const get = <T>(path: string) => request<T>("GET", path);
 const post = <T = void>(path: string, body?: unknown) => request<T>("POST", path, body);
 const put = <T>(path: string, body: unknown) => request<T>("PUT", path, body);
 const del = (path: string) => request<void>("DELETE", path);
+
+/** Adresse eines Fotos der Strecke, thumb = Vorschaubild */
+export const photoUrl = (territoryId: number, photoId: number, thumb = false): string =>
+  `/api/territories/${territoryId}/harvest/photos/${photoId}.jpg${thumb ? "?thumb=true" : ""}`;
 
 export const api = {
   me: () => get<{ user: Me | null }>("/auth/me").then((r) => r.user),
@@ -88,6 +92,15 @@ export const api = {
   updateTask: (id: number, taskId: number, t: TaskInput) => put<Task>(`/territories/${id}/tasks/${taskId}`, t),
   completeTask: (id: number, taskId: number, done: boolean) => put<Task>(`/territories/${id}/tasks/${taskId}/done`, { done }),
   deleteTask: (id: number, taskId: number) => del(`/territories/${id}/tasks/${taskId}`),
+
+  harvest: (id: number) => get<Harvest[]>(`/territories/${id}/harvest`),
+  createHarvest: (id: number, h: HarvestInput) => post<Harvest>(`/territories/${id}/harvest`, h),
+  updateHarvest: (id: number, harvestId: number, h: HarvestInput) => put<Harvest>(`/territories/${id}/harvest/${harvestId}`, h),
+  deleteHarvest: (id: number, harvestId: number) => del(`/territories/${id}/harvest/${harvestId}`),
+  addPhoto: (id: number, harvestId: number, image: Blob) => post<{ id: number }>(`/territories/${id}/harvest/${harvestId}/photos`, image),
+  deletePhoto: (id: number, photoId: number) => del(`/territories/${id}/harvest/photos/${photoId}`),
+  harvestShares: (id: number) => get<{ viewer_ids: number[] }>(`/territories/${id}/harvest/shares`).then((r) => r.viewer_ids),
+  saveHarvestShares: (id: number, viewer_ids: number[]) => put<{ viewer_ids: number[] }>(`/territories/${id}/harvest/shares`, { viewer_ids }),
 
   users: () => get<UserInfo[]>("/admin/users"),
   createUser: (user: UserInput & { username: string }) =>

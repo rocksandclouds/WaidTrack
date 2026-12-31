@@ -149,3 +149,41 @@ export interface Member {
   id: number;
   display_name: string;
 }
+
+export interface Position {
+  lat: number;
+  lon: number;
+}
+
+export type Sex = "m" | "w";
+
+export interface HarvestInput {
+  species: string;
+  sex: Sex | null;
+  animal_type: string;
+  /** JJJJ-MM-TT */
+  harvested_on: string;
+  /** HH:MM */
+  harvested_at: string | null;
+  hunter: string;
+  /** Einrichtung, von der geschossen wurde */
+  facility_id: number | null;
+  place: string;
+  /** Schussposition ohne Einrichtung */
+  shot_lat: number | null;
+  shot_lon: number | null;
+  /** Fundort */
+  lat: number | null;
+  lon: number | null;
+  dressed_weight_g: number | null;
+  note: string;
+  /** von der Freigabe ausgenommen */
+  private: boolean;
+}
+
+export interface Harvest extends HarvestInput {
+  id: number;
+  owner_id: number;
+  owner_name: string;
+  photos: { id: number }[];
+}

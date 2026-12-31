@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from .permissions import PERMISSIONS
 
@@ -334,3 +334,48 @@ class TaskDone(BaseModel):
 class MemberOut(ORM):
     id: int
     display_name: str
+
+
+# ------------------------------------------------------------------ Strecke
+
+Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+
+
+class HarvestIn(BaseModel):
+    species: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    sex: Literal["m", "w"] | None = None
+    animal_type: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    harvested_on: date
+    harvested_at: Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")] | None = None
+    hunter: Text200 = ""
+    facility_id: int | None = None
+    # nur ohne Einrichtung, sonst setzt der Server ihren Namen ein
+    place: Text200 = ""
+    shot_lat: Lat | None = None
+    shot_lon: Lon | None = None
+    lat: Lat | None = None
+    lon: Lon | None = None
+    dressed_weight_g: Annotated[int, Field(gt=0, le=1_000_000)] | None = None
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+    private: bool = False
+
+    @model_validator(mode="after")
+    def _positions(self):
+        if (self.lat is None) != (self.lon is None) or (self.shot_lat is None) != (self.shot_lon is None):
+            raise ValueError("Position braucht Breite und Länge")
+        return self
+
+
+class PhotoOut(ORM):
+    id: int
+
+
+class HarvestOut(HarvestIn, ORM):
+    id: int
+    owner_id: int
+    owner_name: str
+    photos: list[PhotoOut]
+
+
+class HarvestShares(BaseModel):
+    viewer_ids: Annotated[list[int], Field(max_length=500)]
