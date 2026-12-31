@@ -6,6 +6,7 @@
   import ParcelPicker from "../components/ParcelPicker.svelte";
   import TaskForm from "../components/TaskForm.svelte";
   import TaskItem from "../components/TaskItem.svelte";
+  import WindBar from "../components/WindBar.svelte";
   import { api } from "../core/api";
   import { FACILITY_KINDS } from "../core/facilities";
   import { areaHa, type BoundaryFormat, formatBoundary, parseBoundary, toPosition } from "../core/geo";
@@ -15,7 +16,8 @@
   import { session } from "../core/session.svelte";
   import { byUrgency, today } from "../core/tasks";
   import { toasts } from "../core/toasts.svelte";
-  import type { Boundary, Facility, Harvest, Task } from "../core/types";
+  import type { Boundary, Facility, Harvest, Task, Wind } from "../core/types";
+  import { compass, isStand, nearest, plume, RANK, rate, RATINGS, type Rating, sittings, upcoming } from "../core/wind";
 
   let { territoryId }: { territoryId: number } = $props();
 
@@ -53,6 +55,87 @@
     taskEdit = null;
   });
   const ha = (n: number) => `${n.toLocaleString("de-DE", { maximumFractionDigits: n < 100 ? 1 : 0 })} ha`;
+
+  // ---------------------------------------------------------------- Wind
+
+  const WIND_KEY = "waidtrack.wind";
+  let wind = $state.raw<Wind | null>(null);
+  let windLoading = $state(false);
+  let now = $state(Date.now() / 1000);
+  /** gewählter Zeitpunkt; null = jetzt */
+  let windAt = $state<number | null>(null);
+  const windSteps = $derived(wind ? upcoming(wind.steps, now) : []);
+  const windStep = $derived(windSteps.length ? nearest(windSteps, windAt ?? windSteps[0].at) : null);
+  const rating = (f: Facility): Rating | undefined => (windStep && isStand(f.kind) ? rate(f.no_go, windStep) : undefined);
+  /** mit Wind stehen die passenden Ansitze oben */
+  const listed = $derived.by(() => {
+    if (!windStep) return facilities;
+    const rank = (f: Facility) => RANK[rating(f) ?? "unset"] + (isStand(f.kind) ? 0 : 1);
+    return [...facilities].sort((a, b) => rank(a) - rank(b));
+  });
+
+  const remember = (on: boolean) => {
+    try {
+      if (on) localStorage.setItem(WIND_KEY, "1");
+      else localStorage.removeItem(WIND_KEY);
+    } catch {
+      /* ignorieren */
+    }
+  };
+  const loadWind = async (quiet = false) => {
+    windLoading = true;
+    try {
+      const next = await api.wind(territoryId);
+      now = Date.now() / 1000;
+      if (upcoming(next.steps, now).length) wind = next;
+      else throw new Error("Die Windvorhersage ist veraltet – bitte später noch einmal versuchen");
+    } catch (e) {
+      if (!quiet) toasts.error(e);
+    } finally {
+      windLoading = false;
+    }
+  };
+  const toggleWind = async () => {
+    if (wind) {
+      wind = null;
+      remember(false);
+    } else {
+      windAt = null;
+      await loadWind();
+      if (wind) remember(true);
+    }
+  };
+  onMount(() => {
+    let wanted = false;
+    try {
+      wanted = localStorage.getItem(WIND_KEY) === "1";
+    } catch {
+      /* ignorieren */
+    }
+    if (wanted) void loadWind();
+    const refresh = () => {
+      if (wind && !document.hidden && Date.now() / 1000 - now > 900) void loadWind(true);
+    };
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  });
+
+  const RATE_COLOR: Record<Rating, string> = { good: "#2f9e44", edge: "#f08c00", bad: "#e03131", unset: "#868e96" };
+  $effect(() => {
+    if (!map || !windStep || editing || draft) return;
+    const step = windStep;
+    const group = L.featureGroup().addTo(map);
+    for (const f of facilities) {
+      const r = rating(f);
+      if (!r) continue;
+      L.polygon(plume(f, step.direction, 20, 300), { color: "#fff", weight: 1, fillColor: RATE_COLOR[r], fillOpacity: f.id === selectedId ? 0.6 : 0.4, interactive: false, pmIgnore: true }).addTo(group);
+    }
+    return () => group.remove();
+  });
 
   const run = async (fn: () => Promise<void>) => {
     if (busy) return;
@@ -143,7 +226,7 @@
       // Tooltip als Element: der Name ist eine freie Eingabe
       const name = document.createElement("span");
       name.textContent = f.name;
-      L.marker([f.lat, f.lon], { icon: facilityIcon(f.kind, f.id === selectedId, openCount.get(f.id)), title: f.name, riseOnHover: true, pmIgnore: true, zIndexOffset: f.id === selectedId ? 1000 : 0 })
+      L.marker([f.lat, f.lon], { icon: facilityIcon(f.kind, f.id === selectedId, openCount.get(f.id), rating(f)), title: f.name, riseOnHover: true, pmIgnore: true, zIndexOffset: f.id === selectedId ? 1000 : 0 })
         .bindTooltip(name, { permanent: true, direction: "bottom", className: "wt-name" })
         .on("click", () => {
           if (!draft && !editing) selectedId = f.id;
@@ -178,8 +261,17 @@
     return () => group.remove();
   });
 
-  const draftKind = $derived(draft?.kind);
   const draftPosition = $derived(draft?.position ?? null);
+  // No-Go-Wind im Formular: wohin die Witterung dann zieht
+  const draftNoGo = $derived(draft && isStand(draft.kind) ? draft.no_go : []);
+  $effect(() => {
+    if (!map || !draftPosition || !draftNoGo.length) return;
+    const group = L.featureGroup().addTo(map);
+    for (const s of draftNoGo) L.polygon(plume(draftPosition, s * 22.5, 11.25, 300), { stroke: false, fillColor: RATE_COLOR.bad, fillOpacity: 0.45, interactive: false, pmIgnore: true }).addTo(group);
+    return () => group.remove();
+  });
+
+  const draftKind = $derived(draft?.kind);
   $effect(() => {
     if (!map || !draftKind || !draftPosition) return;
     const ll = L.latLng(draftPosition.lat, draftPosition.lon);
@@ -197,14 +289,14 @@
 
   const add = () => {
     selectedId = null;
-    draft = { id: null, kind: "highseat", name: "", note: "", position: null };
+    draft = { id: null, kind: "highseat", name: "", note: "", no_go: [], position: null };
   };
-  const edit = (f: Facility) => (draft = { id: f.id, kind: f.kind, name: f.name, note: f.note, position: { lat: f.lat, lon: f.lon } });
+  const edit = (f: Facility) => (draft = { id: f.id, kind: f.kind, name: f.name, note: f.note, no_go: [...f.no_go], position: { lat: f.lat, lon: f.lon } });
 
   const save = () => run(async () => {
     const d = draft;
     if (!d?.position) return;
-    const body = { kind: d.kind, name: d.name, note: d.note, ...d.position };
+    const body = { kind: d.kind, name: d.name, note: d.note, no_go: isStand(d.kind) ? d.no_go : [], ...d.position };
     const saved = d.id === null ? await api.createFacility(territoryId, body) : await api.updateFacility(territoryId, d.id, body);
     facilities = [...facilities.filter((f) => f.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, "de"));
     draft = null;
@@ -372,6 +464,9 @@
   </div>
 
   <div class="wt-panel">
+    {#if wind && windStep && !editing && !draft}
+      <WindBar {wind} steps={windSteps} step={windStep} {now} onpick={(at) => (windAt = at === windSteps[0].at ? null : at)} onclose={toggleWind} />
+    {/if}
     {#if picking && map}
       <ParcelPicker {map} {territoryId} start={picking} ondone={endPicking} oncancel={() => endPicking(picking!)} />
     {:else if editing}
@@ -401,6 +496,20 @@
             <div class="me-auto"><h2 class="h6 mb-0">{selected.name}</h2><span class="small text-secondary">{FACILITY_KINDS[selected.kind].label}</span></div>
             <button class="btn btn-sm btn-outline-secondary" aria-label="Schließen" onclick={() => (selectedId = null)}><Icon icon="close" /></button>
           </div>
+          {#if wind && windStep && isStand(selected.kind)}
+            {const r = $derived(rate(selected.no_go, windStep))}
+            <p class="mt-2 mb-0"><span class="wt-rate wt-rate-{r}">{RATINGS[r].sign} {RATINGS[r].label}</span> <span class="small">Wind aus {compass(windStep.direction)}, Witterung zieht nach {compass(windStep.direction + 180)}</span></p>
+            {#if r !== "unset"}
+              <div class="wt-chips small mt-2">
+                {#each sittings(wind, now) as s (s.at)}
+                  {const next = $derived(rate(selected.no_go, nearest(windSteps, s.at)))}
+                  <span class="wt-rate wt-rate-{next}" title={RATINGS[next].label}>{RATINGS[next].sign} {s.label}</span>
+                {/each}
+              </div>
+            {:else if session.can("facilities.edit")}
+              <button class="btn btn-sm btn-link p-0 align-self-start" onclick={() => edit(selected)}>No-Go-Wind festlegen</button>
+            {/if}
+          {/if}
           {#if selected.note}<p class="mt-2 mb-0 wt-note">{selected.note}</p>{/if}
           <div class="d-flex flex-wrap gap-2 mt-3">
             <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination={selected.lat},{selected.lon}"><Icon icon="directions" /> Route</a>
@@ -420,16 +529,19 @@
         {/if}
       {/if}
       <div class="d-flex flex-wrap gap-2 mb-3">
+        {#if !wind}<button class="btn btn-outline-secondary" disabled={!loaded || windLoading} onclick={toggleWind}><Icon icon="air" /> Wind</button>{/if}
         {#if session.can("facilities.edit")}<button class="btn btn-success" disabled={!loaded} onclick={add}><Icon icon="add_location_alt" /> Einrichtung</button>{/if}
         {#if session.can("territory.edit")}<button class="btn btn-outline-secondary" disabled={!loaded} onclick={editBoundary}><Icon icon="polyline" /> {boundary ? "Grenze bearbeiten" : "Grenze anlegen"}</button>{/if}
       </div>
       {#if loaded}
         <p class="small text-secondary mb-2">{session.territory?.name}{boundary ? ` · ${ha(areaHa(boundary))}` : ""} · {facilities.length} {facilities.length === 1 ? "Einrichtung" : "Einrichtungen"}</p>
         <div class="list-group">
-          {#each facilities as f (f.id)}
+          {#each listed as f (f.id)}
+            {const r = $derived(rating(f))}
             <button class={["list-group-item list-group-item-action d-flex align-items-center gap-2", { "list-group-item-success": f.id === selectedId }]} onclick={() => show(f)}>
               <FacilityIcon kind={f.kind} /><span>{f.name}<span class="d-block small text-secondary">{FACILITY_KINDS[f.kind].label}</span></span>
               {#if openCount.get(f.id)}<span class="badge text-bg-warning ms-auto" title="offene Aufgaben">{openCount.get(f.id)}</span>{/if}
+              {#if r}<span class={["wt-rate wt-rate-" + r, { "ms-auto": !openCount.get(f.id) }]} title={RATINGS[r].label}>{RATINGS[r].sign}{r === "unset" ? "" : ` ${RATINGS[r].label}`}</span>{/if}
             </button>
           {/each}
         </div>

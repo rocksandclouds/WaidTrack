@@ -141,6 +141,8 @@ class Facility(Base):
     lat: Mapped[float] = mapped_column(Float)
     lon: Mapped[float] = mapped_column(Float)
     note: Mapped[str] = mapped_column(Text, default="")
+    # Ansitze: Windrichtungen (woher), bei denen man hier nicht sitzt; 16 Sektoren, 0 = N, 4 = O
+    no_go: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
 
 

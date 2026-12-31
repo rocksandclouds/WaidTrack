@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from .permissions import PERMISSIONS
 
@@ -295,10 +295,33 @@ class FacilityIn(BaseModel):
     lat: Lat
     lon: Lon
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+    # Windrichtungen, bei denen man hier nicht sitzt (16 Sektoren, 0 = N, 4 = O)
+    no_go: Annotated[list[Annotated[int, Field(ge=0, le=15)]], Field(max_length=16), AfterValidator(lambda v: sorted(set(v)))] = []
 
 
 class FacilityOut(FacilityIn, ORM):
     id: int
+
+
+class WindStep(BaseModel):
+    # Unix-Zeit
+    at: int
+    # woher, in Grad
+    direction: int
+    # km/h
+    speed: int
+    gusts: int
+
+
+class SunDay(BaseModel):
+    rise: int
+    set: int
+
+
+class WindOut(BaseModel):
+    steps: list[WindStep]
+    sun: list[SunDay]
+    fetched_at: int
 
 
 # ------------------------------------------------------------------ Aufgaben

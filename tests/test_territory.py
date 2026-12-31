@@ -4,7 +4,7 @@ import pytest
 
 T = "/api/territories/1"
 RING = [[11.0, 48.0], [11.1, 48.0], [11.1, 48.1], [11.0, 48.0]]
-SEAT = {"kind": "highseat", "name": "Eichenkanzel", "lat": 48.05, "lon": 11.05, "note": "Leiter morsch"}
+SEAT = {"kind": "highseat", "name": "Eichenkanzel", "lat": 48.05, "lon": 11.05, "note": "Leiter morsch", "no_go": [3, 4]}
 
 
 def test_boundary(admin, add_user):

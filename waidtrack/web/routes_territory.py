@@ -1,4 +1,4 @@
-"""Karte: Reviergrenze, Flurstücke und Einrichtungen"""
+"""Karte: Reviergrenze, Flurstücke, Einrichtungen und Wind"""
 
 import gzip
 from typing import Annotated
@@ -8,9 +8,9 @@ from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import parcels, security
+from .. import parcels, security, wind
 from ..models import Facility
-from ..schemas import BoundaryIn, FacilityIn, FacilityOut, Lat, Lon, ParcelFound, ParcelMerge, ParcelOut, ParcelSearch, TerritoryMap
+from ..schemas import BoundaryIn, FacilityIn, FacilityOut, Lat, Lon, ParcelFound, ParcelMerge, ParcelOut, ParcelSearch, TerritoryMap, WindOut
 from .deps import Access, Db, client_ip, territory_access
 
 router = APIRouter(prefix="/api/territories/{territory_id}", tags=["territory"])
@@ -105,3 +105,18 @@ def delete_facility(facility_id: int, request: Request, access: EditFacilities, 
     security.audit(db, "facility.deleted", username=access.user.username, detail=row.name, ip=client_ip(request))
     db.delete(row)
     db.commit()
+
+
+# ------------------------------------------------------------------ Wind
+
+
+@router.get("/wind", response_model=WindOut)
+def get_wind(access: Member, db: Db):
+    seats = db.execute(select(Facility.lat, Facility.lon).where(Facility.territory_id == access.territory.id)).all()
+    place = wind.centre(access.territory.boundary, [tuple(s) for s in seats])
+    if place is None:
+        raise HTTPException(409, "Für den Wind fehlt der Ort: bitte zuerst die Grenze oder eine Einrichtung anlegen")
+    try:
+        return wind.forecast(*place)
+    except wind.WindError as e:
+        raise HTTPException(503, str(e)) from e

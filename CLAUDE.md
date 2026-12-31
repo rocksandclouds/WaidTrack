@@ -17,7 +17,7 @@ Aufbau und Bezeichnungen orientieren sich daran.
    Flurstücke an- und abwählen (0.3.0)
 3. ✅ Aufgaben je Einrichtung mit Material/Werkzeug, Zuständigen, Fälligkeit (0.4.0)
 4. ✅ Strecke: Fotos (GPS aus EXIF, Pin von Hand änderbar, „Mein Standort“), Einrichtung/Schussposition, Fundort, Freigabe (0.5.0)
-5. Wind: Open-Meteo, No-Go-Sektoren je Einrichtung, Zeitregler
+5. ✅ Wind: Open-Meteo, No-Go-Sektoren je Ansitz, Zeitregler (0.6.0)
 6. API für WaidLabel und Import dort
 7. Offline-Erfassung (PWA)
 
@@ -36,7 +36,7 @@ Aufbau und Bezeichnungen orientieren sich daran.
 | Flurstücke | Amtliche Flächen sind in Bayern nicht frei (nur Kartenbild). `parcels.py` lädt je Landkreis die „Flurstücksnäherung Bayern“ (Minonexus, CC BY 4.0, Namensnennung nötig, nicht amtlich) nach `data/parcels/<kreis>.db` (UTM 32, auf 0,5 m vereinfacht, nicht in der Sicherung). Dazu die Art aus der amtlichen „Tatsächlichen Nutzung“ (BVV, Shape je Kreis): Gruppen `KINDS`, Mehrheit der Fläche; Straßen nur, wenn sie überwiegend an Bebauung grenzen. Nur Admins laden. `merge` verrechnet mit shapely, gespeichert wird erst über `PUT /boundary` | in Siebnach 98 % Deckung mit der amtlichen Gemarkung |
 | Einrichtungen | Arten in `schemas.FacilityKind` und `core/facilities.ts` (eigene Symbole, Farbgruppe); `stand` = Ansitz (Wind). Kein Erdsitz (Wunsch Nutzer) | |
 | Fotos | Browser liest EXIF (exifr), verkleinert auf rund 2 MB (`core/photo.ts`) und lädt JPEG roh hoch; der Server prüft nach und entfernt Metadaten (`photos.py`). Dateien in `data/photos`, nicht in der DB-Sicherung; gelöschte erst nach `backup_keep_days` entfernt | Zielwert Nutzer |
-| Wind | Open-Meteo, Modell DWD ICON-D2 (`minutely_15`: wind_speed_10m, wind_direction_10m, wind_gusts_10m), Abruf über den Server mit Zwischenspeicher. Windy: 990 €/Jahr, Testzugang liefert verfälschte Werte. Raster ~2 km: keine Hangwinde | kostenlos für private Nutzung (Quellenangabe nötig) |
+| Wind | Open-Meteo `icon_seamless` (48 h ICON-D2, danach ICON-EU), Abruf über den Server (`wind.py`: 15 min Zwischenspeicher, Ort auf 0,01° gerundet, bei Ausfall bis 6 h alte Werte). `facilities.no_go` = 16 Sektoren, **woher** der Wind kommt; Bewertung nur im Browser (`core/wind.ts`: passt, grenzwertig bei < 15° Abstand oder < 5 km/h, No-Go). Windy: 990 €/Jahr, Testzugang liefert verfälschte Werte. Raster ~2 km: keine Hangwinde | kostenlos für private Nutzung (Quellenangabe nötig) |
 | WaidLabel | WaidTrack stellt eine **nur lesende** API bereit, WaidLabel holt ab (Server zu Server, Token je Benutzer, feste Fremd-ID je Stück). Feldnamen wie WaidLabel `animals`: species, sex, animal_type, harvested_on, hunter, place, dressed_weight_g, lat/lon. place = Einrichtung, lat/lon = Fundort | WaidTrack führt die Strecke |
 
 ## Sicherheit (nicht aufweichen)
@@ -59,12 +59,13 @@ Aufbau und Bezeichnungen orientieren sich daran.
   TCP 80/443 ins Internet über IPv4: neue Funktionen dürfen keine LAN-Ziele brauchen (WaidLabel holt ab, WaidTrack ruft nie an).
   Host-Skripte dürfen Angaben aus einem bestehenden Container nicht vertrauen.
 * systemd-Unit ist eng (SystemCallFilter, ProtectSystem=strict …): nach Änderungen den Dienst wirklich starten.
+* Das Repo ist öffentlich: auch in Tests nichts, was wie ein Schlüssel aussieht (GitHub Secret Scanning meldet es).
 * Heikles in `security.audit` protokollieren, nie Passwörter oder Token.
 
 ## Datenmodell (`waidtrack/models.py`)
 
 `users`, `recovery_codes`, `sessions`, `password_links` (Einladung/Zurücksetzen, 72 h, einmalig), `login_failures`, `audit_log`,
-`territories` (boundary), `facilities` (territory, kind, name, lat/lon, note), `tasks` (facility oder ganzes Revier, items als JSON, due_on, assignee, done_at/done_by; Einrichtung löschen löscht ihre Aufgaben), `harvest` (uid = feste Fremd-ID für WaidLabel, owner, place = Name der Einrichtung als Kopie, shot_lat/lon, lat/lon = Fundort), `harvest_photos`, `harvest_shares`, `roles` (permissions als JSON), `memberships` (user, territory, role), `settings`.
+`territories` (boundary), `facilities` (territory, kind, name, lat/lon, note, no_go), `tasks` (facility oder ganzes Revier, items als JSON, due_on, assignee, done_at/done_by; Einrichtung löschen löscht ihre Aufgaben), `harvest` (uid = feste Fremd-ID für WaidLabel, owner, place = Name der Einrichtung als Kopie, shot_lat/lon, lat/lon = Fundort), `harvest_photos`, `harvest_shares`, `roles` (permissions als JSON), `memberships` (user, territory, role), `settings`.
 Benutzer mit Strecke sind nicht löschbar (409), nur deaktivierbar.
 Zeiten: Typ `UTC` (in der DB ohne Zeitzone, in Python mit).
 
@@ -73,7 +74,7 @@ Zeiten: Typ `UTC` (in der DB ohne Zeitzone, in Python mit).
 ## Struktur
 
 ```
-waidtrack/       config, db, models, schemas, permissions, security, seed, backup, parcels, photos, cli, migrations/, districts.csv
+waidtrack/       config, db, models, schemas, permissions, security, seed, backup, parcels, photos, wind, cli, migrations/, districts.csv
   web/           app, middleware, deps, routes_{auth,admin,territory,tasks,harvest}.py, dist/ (gebaut, nicht im Git)
 frontend/src/    core/ (api, session, router, theme, toasts, types), components/, pages/
 deploy/          install.sh (idempotent = Update), update.sh, backup.sh, build-frontend.sh, systemd/, pve/waidtrack-lxc.sh

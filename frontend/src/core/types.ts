@@ -114,6 +114,25 @@ export interface FacilityInput {
   lat: number;
   lon: number;
   note: string;
+  /** Ansitze: Windrichtungen (woher), bei denen man hier nicht sitzt; Sektoren siehe core/wind.ts */
+  no_go: number[];
+}
+
+export interface WindStep {
+  /** Unix-Zeit */
+  at: number;
+  /** woher, in Grad */
+  direction: number;
+  /** km/h */
+  speed: number;
+  gusts: number;
+}
+
+export interface Wind {
+  /** halbstündlich */
+  steps: WindStep[];
+  sun: { rise: number; set: number }[];
+  fetched_at: number;
 }
 
 export interface Facility extends FacilityInput {

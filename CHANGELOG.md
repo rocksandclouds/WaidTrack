@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.6.0
+
+* Wind für die nächsten drei Tage auf der Karte, mit Zeitregler und Schnellwahl für Morgen- und Abendansitz
+* No-Go-Wind je Kanzel, Leiter und Drückjagdbock über eine Windrose; passende Ansitze stehen in der Liste oben
+* Der Fächer an jedem Ansitz zeigt, wohin die Witterung zieht
+
 ## 0.5.0
 
 * Strecke: Wildart, Altersklasse, Gewicht, Einrichtung oder Schussposition, Fundort auf der Karte, Entfernung dazwischen

@@ -1,6 +1,6 @@
 import type {
   AuditEntry, Boundary, Facility, FacilityInput, Harvest, HarvestInput, Me, Member, Parcel, ParcelInfo, ParcelKind, ParcelStatus, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
-  Task, TaskInput, TotpPolicy, UserInfo, UserInput,
+  Task, TaskInput, TotpPolicy, UserInfo, UserInput, Wind,
 } from "./types";
 
 export class ApiError extends Error {
@@ -85,6 +85,8 @@ export const api = {
   updateFacility: (id: number, facilityId: number, f: FacilityInput) =>
     put<Facility>(`/territories/${id}/facilities/${facilityId}`, f),
   deleteFacility: (id: number, facilityId: number) => del(`/territories/${id}/facilities/${facilityId}`),
+
+  wind: (id: number) => get<Wind>(`/territories/${id}/wind`),
 
   members: (id: number) => get<Member[]>(`/territories/${id}/members`),
   tasks: (id: number, done = false) => get<Task[]>(`/territories/${id}/tasks?done=${done}`),

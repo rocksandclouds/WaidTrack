@@ -4,6 +4,7 @@ import "@geoman-io/leaflet-geoman-free";
 import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
 import { FACILITY_KINDS, facilitySvg } from "./facilities";
 import type { Boundary, FacilityKind } from "./types";
+import { type Rating, RATINGS } from "./wind";
 
 export { L };
 
@@ -87,11 +88,19 @@ export const boundaryLayer = (boundary: Boundary): L.FeatureGroup => {
 };
 
 /** Pin einer Einrichtung; die Spitze zeigt auf die Position */
-export const facilityIcon = (kind: FacilityKind, selected = false, tasks = 0): L.DivIcon => {
+export const facilityIcon = (kind: FacilityKind, selected = false, tasks = 0, rating?: Rating): L.DivIcon => {
   const el = document.createElement("div");
   el.className = `wt-pin wt-${FACILITY_KINDS[kind].group}${selected ? " selected" : ""}`;
   // nur feste Zeichnungen aus facilities.ts, keine Eingaben
   el.innerHTML = facilitySvg(kind);
+  if (rating) {
+    el.classList.add(`wt-rate-${rating}`);
+    const sign = document.createElement("span");
+    sign.className = "wt-sign";
+    sign.textContent = RATINGS[rating].sign;
+    sign.title = `Wind: ${RATINGS[rating].label}`;
+    el.append(sign);
+  }
   if (tasks) {
     const badge = document.createElement("span");
     badge.className = "wt-badge";

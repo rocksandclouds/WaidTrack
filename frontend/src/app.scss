@@ -626,3 +626,99 @@ h2.h4 > .wl-food-icon {
 .wt-viewer-next {
   right: 0.75rem;
 }
+
+// Wind: Farbe immer zusammen mit Zeichen oder Wort
+.wt-rate-good {
+  --wt-rate: #2b8a3e;
+}
+.wt-rate-edge {
+  --wt-rate: #b35c00;
+}
+.wt-rate-bad {
+  --wt-rate: #c92a2a;
+}
+.wt-rate-unset {
+  --wt-rate: #6c757d;
+}
+.wt-rate {
+  display: inline-block;
+  padding: 0.05rem 0.5rem;
+  border-radius: 1rem;
+  background: var(--wt-rate);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wt-pin[class*="wt-rate-"] {
+  border-color: var(--wt-rate);
+}
+.wt-sign {
+  position: absolute;
+  top: -8px;
+  left: -9px;
+  width: 20px;
+  border: 2px solid #fff;
+  border-radius: 10px;
+  background: var(--wt-rate);
+  color: #fff;
+  font: 700 11px/16px sans-serif;
+  text-align: center;
+}
+
+.wt-wind svg {
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--bs-success-text-emphasis);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  circle {
+    stroke-width: 1;
+    opacity: 0.4;
+  }
+}
+
+.wt-wind .form-range {
+  &::-webkit-slider-thumb {
+    background: var(--bs-success);
+  }
+  &::-moz-range-thumb {
+    background: var(--bs-success);
+  }
+}
+
+.wt-rose {
+  display: block;
+  width: 100%;
+  max-width: 17rem;
+  margin: 0 auto;
+
+  path {
+    fill: var(--wl-brown-soft);
+    stroke: var(--bs-body-bg);
+    stroke-width: 2;
+    cursor: pointer;
+    outline: none;
+
+    &[aria-checked="true"] {
+      fill: #c92a2a;
+    }
+    &:focus-visible {
+      stroke: var(--bs-body-color);
+    }
+  }
+  text {
+    fill: var(--bs-secondary-color);
+    font-size: 10px;
+    text-anchor: middle;
+    dominant-baseline: central;
+
+    &.main {
+      fill: var(--bs-body-color);
+      font-size: 13px;
+      font-weight: 700;
+    }
+  }
+}

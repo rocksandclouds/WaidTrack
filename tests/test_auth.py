@@ -1,3 +1,4 @@
+import base64
 import time
 from datetime import timedelta
 
@@ -26,7 +27,8 @@ def enroll(c):
 
 
 def test_totp_rfc_vectors():
-    secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+    # öffentlicher Prüfwert aus RFC 6238, als Text statt Base32: sonst melden Secret-Scanner einen Schlüssel
+    secret = base64.b32encode(b"12345678901234567890").decode()
     assert security.totp_at(secret, 59 // 30) == "287082"
     assert security.totp_at(secret, 1111111109 // 30) == "081804"
 
