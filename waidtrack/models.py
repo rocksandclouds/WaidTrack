@@ -1,0 +1,157 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.types import TypeDecorator
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class UTC(TypeDecorator):
+    """Speichert UTC; SQLite liefert Zeiten ohne Zeitzone, hier kommt sie wieder dazu."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return None if value is None else value.astimezone(timezone.utc).replace(tzinfo=None)
+
+    def process_result_value(self, value, dialect):
+        return None if value is None else value.replace(tzinfo=timezone.utc)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+# ------------------------------------------------------------------ Benutzer und Anmeldung
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # immer klein geschrieben
+    username: Mapped[str] = mapped_column(String(50), unique=True)
+    display_name: Mapped[str] = mapped_column(String(100))
+    # NULL = Einladung noch nicht angenommen
+    password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # Systemverwaltung (Benutzer, Rollen, Einstellungen) und alle Rechte in allen Revieren
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # zuletzt benutzter Zeitschritt: jeder Code gilt nur einmal
+    totp_last_step: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(UTC, nullable=True)
+
+    memberships: Mapped[list["Membership"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", back_populates="user"
+    )
+
+
+class RecoveryCode(Base):
+    """Einmal-Codes, falls das Handy mit der 2FA-App fehlt (nur als Hash)."""
+
+    __tablename__ = "recovery_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+
+
+class UserSession(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
+    ip: Mapped[str] = mapped_column(String(45), default="")
+    user_agent: Mapped[str] = mapped_column(String(300), default="")
+    # 2FA-Einrichtung begonnen, aber noch nicht bestätigt
+    totp_pending: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class PasswordLink(Base):
+    """Einmal-Link für Einladung und Passwort-Zurücksetzen (höchstens einer je Benutzer)."""
+
+    __tablename__ = "password_links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(UTC)
+
+
+class LoginFailure(Base):
+    """Fehlversuche für die Login-Sperre."""
+
+    __tablename__ = "login_failures"
+    __table_args__ = (Index("ix_login_failures_user", "username", "at"), Index("ix_login_failures_net", "net", "at"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(50))
+    # IPv4-Adresse oder IPv6-/64-Netz
+    net: Mapped[str] = mapped_column(String(50))
+    at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
+
+
+class AuditEntry(Base):
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(UTC, default=utcnow, index=True)
+    # Text statt Verweis: bleibt lesbar, wenn der Benutzer gelöscht ist
+    username: Mapped[str] = mapped_column(String(50), default="")
+    action: Mapped[str] = mapped_column(String(50))
+    detail: Mapped[str] = mapped_column(String(300), default="")
+    ip: Mapped[str] = mapped_column(String(45), default="")
+
+
+# ------------------------------------------------------------------ Reviere und Rechte
+
+
+class Territory(Base):
+    """Revier. Alle Revierdaten hängen hieran; die Oberfläche zeigt vorerst nur eines."""
+
+    __tablename__ = "territories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
+
+
+class Role(Base):
+    __tablename__ = "roles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    # Schlüssel aus permissions.PERMISSIONS
+    permissions: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
+class Membership(Base):
+    """Benutzer hat im Revier genau eine Rolle; ohne Eintrag kein Zugriff."""
+
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("user_id", "territory_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    territory_id: Mapped[int] = mapped_column(ForeignKey("territories.id", ondelete="CASCADE"), index=True)
+    role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"), index=True)
+
+    user: Mapped[User] = relationship(back_populates="memberships")
+    role: Mapped[Role] = relationship(lazy="joined")
+    territory: Mapped[Territory] = relationship(lazy="joined")
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[object] = mapped_column(JSON)

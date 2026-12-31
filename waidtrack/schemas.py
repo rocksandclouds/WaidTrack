@@ -1,0 +1,199 @@
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+
+from .permissions import PERMISSIONS
+
+Username = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=2, max_length=50, pattern=r"^[A-Za-z0-9._-]+$")
+]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+# Obergrenze: argon2 soll keine Megabytes hashen
+Password = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+Code = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
+Token = Annotated[str, StringConstraints(min_length=20, max_length=100)]
+TotpPolicy = Literal["all", "admins", "none"]
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ------------------------------------------------------------------ Anmeldung
+
+
+class LoginIn(BaseModel):
+    username: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=50)]
+    password: Password
+    code: Code = ""
+
+
+class LoginOut(BaseModel):
+    status: Literal["ok", "code_required"]
+
+
+class MyTerritory(BaseModel):
+    id: int
+    name: str
+    role: str
+    permissions: list[str]
+
+
+class Me(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    is_admin: bool
+    totp_active: bool
+    # 2FA ist Pflicht, aber noch nicht eingerichtet: bis dahin ist alles andere gesperrt
+    totp_missing: bool
+    territories: list[MyTerritory]
+
+
+class AuthState(BaseModel):
+    user: Me | None
+
+
+class LinkIn(BaseModel):
+    token: Token
+
+
+class LinkInfo(BaseModel):
+    username: str
+    display_name: str
+
+
+class LinkAccept(LinkIn):
+    password: Password
+
+
+class PasswordChange(BaseModel):
+    current: Password
+    new: Password
+    code: Code = ""
+
+
+class Reauth(BaseModel):
+    password: Password
+    code: Code = ""
+
+
+class CodeIn(BaseModel):
+    code: Code
+
+
+class TotpStart(BaseModel):
+    secret: str
+    uri: str
+
+
+class RecoveryCodes(BaseModel):
+    recovery_codes: list[str]
+
+
+class SessionOut(BaseModel):
+    id: int
+    created_at: datetime
+    last_seen_at: datetime
+    ip: str
+    user_agent: str
+    current: bool
+
+
+# ------------------------------------------------------------------ Verwaltung
+
+
+class MembershipIn(BaseModel):
+    territory_id: int
+    role_id: int
+
+
+class MembershipOut(ORM, MembershipIn):
+    pass
+
+
+class UserIn(BaseModel):
+    display_name: Name
+    is_admin: bool = False
+    active: bool = True
+    memberships: list[MembershipIn] = []
+
+    @field_validator("memberships")
+    @classmethod
+    def _one_role(cls, v):
+        if len({m.territory_id for m in v}) != len(v):
+            raise ValueError("Je Revier nur eine Rolle")
+        return v
+
+
+class UserCreate(UserIn):
+    username: Username
+
+
+class UserOut(ORM):
+    id: int
+    username: str
+    display_name: str
+    is_admin: bool
+    active: bool
+    has_password: bool
+    totp_active: bool
+    last_login_at: datetime | None
+    memberships: list[MembershipOut]
+
+
+class LinkOut(BaseModel):
+    # Pfad ab der Adresse der App
+    path: str
+    hours: int
+
+
+class UserCreated(BaseModel):
+    user: UserOut
+    link: LinkOut
+
+
+class RoleIn(BaseModel):
+    name: Name
+    permissions: list[str]
+
+    @field_validator("permissions")
+    @classmethod
+    def _known(cls, v):
+        if unknown := set(v) - set(PERMISSIONS):
+            raise ValueError(f"Unbekannte Rechte: {', '.join(sorted(unknown))}")
+        return [p for p in PERMISSIONS if p in v]
+
+
+class RoleOut(ORM):
+    id: int
+    name: str
+    permissions: list[str]
+
+
+class PermissionOut(BaseModel):
+    key: str
+    label: str
+
+
+class TerritoryIn(BaseModel):
+    name: Name
+
+
+class TerritoryOut(ORM):
+    id: int
+    name: str
+
+
+class AuditOut(ORM):
+    id: int
+    at: datetime
+    username: str
+    action: str
+    detail: str
+    ip: str
+
+
+class SystemSettings(BaseModel):
+    require_totp: TotpPolicy

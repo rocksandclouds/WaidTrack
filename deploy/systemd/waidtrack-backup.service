@@ -1,0 +1,6 @@
+[Unit]
+Description=WaidTrack – database backup
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/waidtrack/deploy/backup.sh

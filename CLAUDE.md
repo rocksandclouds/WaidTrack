@@ -1,0 +1,78 @@
+# CLAUDE.md – WaidTrack
+
+Leitfaden für Claude-Code-Sitzungen. **Bei Änderungen an Architektur, Datenmodell oder
+Konventionen diese Datei mit aktualisieren.**
+
+## Was ist WaidTrack?
+
+Selbst gehostete Web-App fürs Jagdrevier: Karte mit Reviergrenzen, Einrichtungen (mit Aufgaben), Strecke und Wind.
+Mehrere Benutzer; **öffentlich erreichbar** über Traefik + CrowdSec. Betrieb in **einem** LXC (Debian 12/13) auf Proxmox.
+Oberfläche deutsch. Schwesterprojekt: [WaidLabel](https://github.com/rocksandclouds/WaidLabel) (Etiketten, Lager),
+Aufbau und Bezeichnungen orientieren sich daran.
+
+## Stand und Plan
+
+1. ✅ Grundgerüst, Anmeldung, Rollen/Rechte, Installer (0.1.0)
+2. Karte: Reviergrenzen (zeichnen, GPX/KML importieren), Einrichtungen
+3. Aufgaben je Einrichtung mit Material/Werkzeug
+4. Strecke: Fotos (GPS aus EXIF, Pin von Hand änderbar, „Mein Standort“), Einrichtung/Schussposition und Fundort
+5. Wind: Open-Meteo, No-Go-Sektoren je Einrichtung, Zeitregler
+6. API für WaidLabel und Import dort
+7. Offline-Erfassung (PWA)
+
+## Entscheidungen
+
+| Thema | Entscheidung | Grund |
+|---|---|---|
+| Backend | Python ≥ 3.11, FastAPI, SQLAlchemy 2, Alembic, SQLite (WAL) | wie WaidLabel |
+| Frontend | Svelte 5 (Runes) + Vite + Bootstrap-SCSS, eigener Hash-Router; kein niimblue | wie WaidLabel, ohne Druck |
+| Farben/Schrift | `app.scss` aus WaidLabel (`--wl-*`), eigene Klassen `wt-*`; Josefin Sans für den Schriftzug | Familie |
+| Reviere | Datenmodell für mehrere (`territories`), Oberfläche zeigt das erste (`session.territory`) | Wunsch Nutzer |
+| Gemeinsam/privat | Einrichtungen, Aufgaben, Grenzen gehören dem Revier; Strecke und WaidLabel-Anbindung dem Benutzer. Strecke ist privat und je Benutzer freigebbar | Wunsch Nutzer |
+| Rechte | Rolle je Benutzer und Revier (`memberships`), Rollen in der DB änderbar, Rechte-Schlüssel fest in `permissions.py`. `users.is_admin` = Systemverwaltung + alle Rechte. Kein Recht zum Lesen fremder Strecken | Wunsch Nutzer |
+| Wind | Open-Meteo, Modell DWD ICON-D2 (`minutely_15`: wind_speed_10m, wind_direction_10m, wind_gusts_10m), Abruf über den Server mit Zwischenspeicher. Windy: 990 €/Jahr, Testzugang liefert verfälschte Werte. Raster ~2 km: keine Hangwinde | kostenlos für private Nutzung (Quellenangabe nötig) |
+| WaidLabel | WaidTrack stellt eine **nur lesende** API bereit, WaidLabel holt ab (Server zu Server, Token je Benutzer, feste Fremd-ID je Stück). Feldnamen wie WaidLabel `animals`: species, sex, animal_type, harvested_on, hunter, place, dressed_weight_g, lat/lon. place = Einrichtung, lat/lon = Fundort | WaidTrack führt die Strecke |
+
+## Sicherheit (nicht aufweichen)
+
+* Jede Route hängt an `SignedIn`, `Current`, `Admin` oder `territory_access(recht)` aus `web/deps.py`.
+  `tests/test_admin.py::test_every_route_is_protected` prüft das; neue Router dort eintragen.
+  Revierdaten immer unter `/api/territories/{territory_id}/…` und Abfragen auf dieses Revier einschränken; fremd = 404.
+* `Current` sperrt, solange die 2FA-Pflicht offen ist (Setting `require_totp`: all/admins/none, Standard all).
+* Passwörter argon2id (max. 2 gleichzeitig, 64 MB je Prüfung), 2FA TOTP (Code gilt einmal) + 10 Wiederherstellungscodes.
+* Sitzungen, Links und Wiederherstellungscodes nur als SHA-256 in der DB. Das TOTP-Geheimnis liegt im Klartext: Sicherungen vertraulich behandeln.
+* Cookie `__Host-waidtrack`: Secure, HttpOnly, SameSite=Strict. Ohne HTTPS keine Anmeldung (außer localhost).
+* CSRF: jede schreibende Anfrage braucht `X-WaidTrack: 1` (macht `core/api.ts`).
+* Login-Sperre in `security.begin_attempt` (Benutzer+Netz 5/15 min, Netz 20/15 min, Benutzer 50/h); zählt vor der Prüfung.
+* `WAIDTRACK_TRUSTED_PROXIES` nie `*` (WaidLabel macht das!): sonst umgeht ein gefälschtes X-Forwarded-For die Sperre.
+* `GET /api/auth/me` liefert ohne Anmeldung `null` statt 401, damit CrowdSec normale Besucher nicht sperrt; Fehlversuche liefern 401.
+* Kein offenes „erster Benutzer wird Admin“: Einmal-Link über `waidtrack admin-link` (Token hinter `#`, nie in Logs).
+* CSP in `web/middleware.py`: neue Kartenserver dort bei `TILES` ergänzen. Referrer-Policy nicht auf no-referrer (OSM verlangt Referer).
+* Heikles in `security.audit` protokollieren, nie Passwörter oder Token.
+
+## Datenmodell (`waidtrack/models.py`)
+
+`users`, `recovery_codes`, `sessions`, `password_links` (Einladung/Zurücksetzen, 72 h, einmalig), `login_failures`, `audit_log`,
+`territories`, `roles` (permissions als JSON), `memberships` (user, territory, role), `settings`.
+Zeiten: Typ `UTC` (in der DB ohne Zeitzone, in Python mit).
+
+**Migrationen:** nur neue Revisionen, sobald 0.1.0 installiert ist. `waidtrack init` = migrate + seed (nur leere Bereiche).
+
+## Struktur
+
+```
+waidtrack/       config, db, models, schemas, permissions, security, seed, backup, cli, migrations/
+  web/           app, middleware, deps, routes_{auth,admin}.py, dist/ (gebaut, nicht im Git)
+frontend/src/    core/ (api, session, router, theme, toasts, types), components/, pages/
+deploy/          install.sh (idempotent = Update), update.sh, backup.sh, build-frontend.sh, systemd/, pve/waidtrack-lxc.sh
+docs/INSTALL.md  Installation, Traefik, CrowdSec
+```
+
+## Entwickeln und Testen
+
+* `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'`
+* `bash tests/run.sh` (Dateien parallel), `.venv/bin/pyflakes waidtrack tests`
+* `cd frontend && npm ci && npm run check && npm test && npm run build` (Node portabel in `.node/`, siehe build-frontend.sh)
+* Ausprobieren: `waidtrack init && waidtrack admin-link && waidtrack serve`, dann `http://localhost:8080` (localhost darf Secure-Cookies)
+
+Version in `waidtrack/__init__.py`, `pyproject.toml`, `frontend/package.json` gleich halten; Änderungen in `CHANGELOG.md`.

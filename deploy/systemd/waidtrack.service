@@ -1,0 +1,27 @@
+[Unit]
+Description=WaidTrack – hunting ground management
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=waidtrack
+Group=waidtrack
+WorkingDirectory=/opt/waidtrack
+EnvironmentFile=/opt/waidtrack/.env
+ExecStart=/opt/waidtrack/.venv/bin/waidtrack serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/waidtrack/data
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
