@@ -27,6 +27,10 @@
   /** angetippte Flurstücke (id → ha), bleiben beim Verschieben der Karte erhalten */
   let added = $state.raw(new Map<number, number>());
   let removed = $state.raw(new Map<number, number>());
+  /** Zustände vor den letzten Änderungen, für „Rückgängig“ */
+  let history = $state.raw<{ added: Map<number, number>; removed: Map<number, number> }[]>([]);
+  /** Rechteck aufziehen: Flurstücke dazunehmen oder herausnehmen; null = Karte verschieben */
+  let box = $state<"add" | "remove" | null>(null);
   let hint = $state("");
   let missing = $state(false);
   let busy = $state(false);
@@ -41,18 +45,101 @@
   const size = $derived(Math.max(0, areaHa(base) + sum(added) - sum(removed)));
 
   const paint = ({ parcel, layer, inside }: { parcel: Parcel; layer: L.Polygon; inside: boolean }) =>
-    layer.setStyle({ weight: map.getZoom() < 15 ? 0.6 : 1.5, fillOpacity: added.has(parcel.id) || (inside && !removed.has(parcel.id)) ? 0.4 : 0.02 });
+    layer.setStyle({ weight: map.getZoom() < 15 ? 0.6 : 1.5, fillOpacity: selected(parcel.id, inside) ? 0.4 : 0.02 });
 
+  const selected = (id: number, inside: boolean) => added.has(id) || (inside && !removed.has(id));
+
+  /** Flurstücke ins Revier nehmen (want) oder herausnehmen */
+  const choose = (ids: number[], want: boolean) => {
+    const plus = new Map(added);
+    const minus = new Map(removed);
+    let changes = 0;
+    for (const id of ids) {
+      const entry = shown.get(id);
+      if (!entry || selected(id, entry.inside) === want) continue;
+      changes++;
+      // nur Abweichungen von der Grenze merken
+      if (entry.inside) want ? minus.delete(id) : minus.set(id, entry.parcel.ha);
+      else want ? plus.set(id, entry.parcel.ha) : plus.delete(id);
+    }
+    if (!changes) return;
+    history = [...history.slice(-49), { added, removed }];
+    added = plus;
+    removed = minus;
+    shown.forEach(paint);
+  };
+
+  const undo = () => {
+    const last = history.at(-1);
+    if (!last) return;
+    history = history.slice(0, -1);
+    ({ added, removed } = last);
+    shown.forEach(paint);
+  };
+
+  /** das Aufziehen endet mit einem Klick auf der Karte, der kein Flurstück umschalten soll */
+  let dragged = false;
   const toggle = (id: number) => {
     const entry = shown.get(id);
-    if (!entry || busy) return;
-    // drinnen: abwählen, draußen: dazunehmen; zweites Antippen macht es rückgängig
-    const next = new Map(entry.inside ? removed : added);
-    if (!next.delete(id)) next.set(id, entry.parcel.ha);
-    if (entry.inside) removed = next;
-    else added = next;
-    paint(entry);
+    if (entry && !busy && !dragged) choose([id], !selected(id, entry.inside));
   };
+
+  $effect(() => {
+    const mode = box;
+    if (!mode) return;
+    const el = map.getContainer();
+    let from: L.Point | null = null;
+    let pointer = -1;
+    let rectangle: L.Rectangle | undefined;
+    const stop = () => {
+      rectangle?.remove();
+      rectangle = undefined;
+      from = null;
+    };
+    const down = (e: PointerEvent) => {
+      // zweiter Finger: zoomen statt aufziehen
+      if (from) return stop();
+      if (!e.isPrimary || e.button !== 0 || (e.target as Element).closest(".leaflet-control")) return;
+      dragged = false;
+      from = map.mouseEventToContainerPoint(e);
+      pointer = e.pointerId;
+    };
+    const move = (e: PointerEvent) => {
+      if (!from || e.pointerId !== pointer) return;
+      const to = map.mouseEventToContainerPoint(e);
+      if (!rectangle && from.distanceTo(to) < 6) return;
+      dragged = true;
+      const bounds = L.latLngBounds(map.containerPointToLatLng(from), map.containerPointToLatLng(to));
+      if (rectangle) rectangle.setBounds(bounds);
+      else rectangle = L.rectangle(bounds, { color: mode === "add" ? "#2f9e44" : "#c92a2a", weight: 2, dashArray: "6 4", fillOpacity: 0.15, interactive: false, pmIgnore: true }).addTo(map);
+    };
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== pointer) return;
+      const bounds = rectangle?.getBounds();
+      stop();
+      if (!bounds || busy) return;
+      const ids = [...shown.values()].filter(({ parcel: { point: [lon, lat] } }) => bounds.contains([lat, lon])).map(({ parcel }) => parcel.id);
+      choose(ids, mode === "add");
+    };
+    map.dragging.disable();
+    map.boxZoom.disable();
+    el.classList.add("wt-boxing");
+    el.addEventListener("pointerdown", down);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", stop);
+    return () => {
+      stop();
+      dragged = false;
+      el.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", stop);
+      el.classList.remove("wt-boxing");
+      map.dragging.enable();
+      map.boxZoom.enable();
+    };
+  });
 
   const clear = () => {
     group.clearLayers();
@@ -138,6 +225,7 @@
     const result = await merge(true);
     if (!result) return;
     base = result;
+    history = [];
     added = new Map();
     removed = new Map();
     for (const entry of shown.values()) {
@@ -151,6 +239,12 @@
 <div class="card card-body">
   <h2 class="h6">Flurstücke wählen</h2>
   <p class="small text-secondary">Antippen nimmt ein Flurstück dazu oder heraus. Orange gefüllt = gehört zum Revier.</p>
+  <div class="btn-group mb-2" role="group" aria-label="Werkzeug">
+    <button class={["btn btn-sm", box === null ? "btn-success" : "btn-outline-secondary"]} aria-pressed={box === null} onclick={() => (box = null)}>Einzeln</button>
+    <button class={["btn btn-sm", box === "add" ? "btn-success" : "btn-outline-secondary"]} aria-pressed={box === "add"} onclick={() => (box = "add")}>Rechteck dazu</button>
+    <button class={["btn btn-sm", box === "remove" ? "btn-danger" : "btn-outline-secondary"]} aria-pressed={box === "remove"} onclick={() => (box = "remove")}>Rechteck heraus</button>
+  </div>
+  {#if box}<p class="small text-secondary">Rechteck auf der Karte aufziehen. Es zählen Flurstücke, deren Mitte darin liegt; einzelne lassen sich weiter antippen. Zum Verschieben der Karte auf „Einzeln“ wechseln.</p>{/if}
   {#if hint}<p class="alert alert-info py-2 small">{hint}</p>{/if}
   {#if missing}
     <p class="alert alert-warning py-2 small">
@@ -163,6 +257,7 @@
   <div class="d-flex flex-wrap gap-2 mb-3">
     <button class="btn btn-success" disabled={busy} onclick={done}>Übernehmen</button>
     <button class="btn btn-outline-secondary" disabled={busy} onclick={oncancel}>Zurück</button>
+    <button class="btn btn-outline-secondary" disabled={busy || !history.length} onclick={undo}><Icon icon="undo" /> Rückgängig</button>
   </div>
   {#if base.length}
     <button class="btn btn-sm btn-outline-secondary align-self-start" disabled={busy || missing} onclick={snap}><Icon icon="auto_fix_high" /> Ganze Grenze an Flurstücke anpassen</button>

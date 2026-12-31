@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.3.1
+
+* Flurstücke mit einem Rechteck gesammelt dazunehmen oder herausnehmen, Änderungen rückgängig machen
+
 ## 0.3.0
 
 * Reviergrenze durch Antippen von Flurstücken anpassen, grob gezeichnete Grenzen auf Flurstücke einrasten lassen

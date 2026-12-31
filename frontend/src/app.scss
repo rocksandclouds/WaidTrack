@@ -310,6 +310,15 @@ h2.h4 > .wl-food-icon {
   height: 58dvh;
 }
 
+// Rechteck über Flurstücke aufziehen: der Finger soll nicht scrollen
+.wt-boxing {
+  touch-action: none !important;
+  &,
+  .leaflet-interactive {
+    cursor: crosshair !important;
+  }
+}
+
 .wt-locate {
   position: absolute;
   right: 0.65rem;
