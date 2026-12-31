@@ -8,12 +8,18 @@
 # Update: run the same command again INSIDE the container (console), or on the host:
 #   bash -c "$(curl -fsSL …/deploy/pve/waidtrack-lxc.sh)" -- update <CTID>
 #
+# Isolation: the Proxmox firewall (outside the container) only lets the reverse proxy in and blocks
+# the way to LAN, PVE hosts and other containers. Renew the rules, e.g. after an IP change:
+#   var_trusted_proxies=<IP> var_ns=<DNS> bash waidtrack-lxc.sh firewall <CTID>
+#
 # Variables (community-scripts style; CT_* names work as well):
 #   var_ctid  var_hostname (waidtrack)  var_cpu (2)  var_ram (2048)  var_swap (512)  var_disk (6)
 #   var_os (debian)  var_version (12|13, default 12)  var_container_storage  var_template_storage
 #   var_brg (vmbr0)  var_net (dhcp | 192.168.1.50/24)  var_gateway  var_vlan  var_ns
 #   var_pw (root password)  var_ssh_key_file  var_onboot (1)  var_tags (waidtrack)
 #   var_port (8080)  var_public_url (https://revier.example.de)  var_trusted_proxies (IP of the reverse proxy)
+#   var_ssh_from (IP/CIDR allowed to reach SSH in the container, default: nobody)
+#   var_firewall (1)  0 = no isolation by the Proxmox firewall (not recommended)
 #   var_defaults=1 / WAIDTRACK_DEFAULTS=1   no questions, use defaults/variables
 # Source of the code:
 #   WAIDTRACK_REF (main)          branch, tag or commit to install
@@ -188,6 +194,7 @@ collect_settings() {
   WAIDTRACK_PORT="${WAIDTRACK_PORT:-${var_port:-8080}}"
   WAIDTRACK_PUBLIC_URL="${WAIDTRACK_PUBLIC_URL:-${var_public_url:-}}"
   WAIDTRACK_TRUSTED_PROXIES="${WAIDTRACK_TRUSTED_PROXIES:-${var_trusted_proxies:-}}"
+  FIREWALL="${var_firewall:-1}"
 
   if interactive; then
     local mode
@@ -216,6 +223,11 @@ collect_settings() {
     fi
     ask WAIDTRACK_PUBLIC_URL "Öffentliche Adresse (z. B. https://revier.example.de, leer = später in .env)" "$WAIDTRACK_PUBLIC_URL"
     ask WAIDTRACK_TRUSTED_PROXIES "IP des Reverse Proxys/Traefik (leer = später in .env)" "$WAIDTRACK_TRUSTED_PROXIES"
+    if [[ "$FIREWALL" == "1" && "$CT_IP" == "dhcp" ]]; then
+      msg_warn "Feste IP empfohlen: Traefik braucht sie, und nur dann sperrt Proxmox gefälschte Absenderadressen."
+      ask CT_IP "IP (dhcp oder CIDR, z. B. 192.168.1.50/24)" "$CT_IP"
+      [[ "$CT_IP" != "dhcp" ]] && ask CT_GW "Gateway" "$CT_GW"
+    fi
     if [[ -z "$CT_ROOT_PASSWORD" ]]; then
       read -rsp "   Root-Passwort für den Container (leer = nur Konsole/pct enter): " CT_ROOT_PASSWORD
       echo
@@ -227,6 +239,12 @@ collect_settings() {
   [[ "$CT_OS_VERSION" =~ ^(12|13)$ ]] || die "Debian-Version (var_version) muss 12 oder 13 sein."
   [[ -n "$CT_STORAGE" ]] || die "Kein Storage für Container gefunden (var_container_storage setzen)."
   [[ -n "$CT_TEMPLATE_STORAGE" ]] || die "Kein Storage für Templates gefunden (var_template_storage setzen)."
+  if [[ "$FIREWALL" == "1" ]]; then
+    require_firewall
+    valid_addresses "$WAIDTRACK_TRUSTED_PROXIES" || die "Die IP des Reverse Proxys fehlt oder ist ungültig (var_trusted_proxies): nur sie darf auf den Container zugreifen."
+    # Fester Anschluss ohne DNS-Angabe: öffentliche Server, damit gar kein Zugriff ins LAN nötig ist
+    [[ "$CT_IP" != "dhcp" && -z "$CT_DNS" ]] && CT_DNS="9.9.9.9 1.1.1.1"
+  fi
   [[ -z "$CT_SSH_KEY_FILE" || -f "$CT_SSH_KEY_FILE" ]] || die "SSH-Key-Datei nicht gefunden: $CT_SSH_KEY_FILE"
 }
 
@@ -253,6 +271,7 @@ create_container() {
   local net="name=eth0,bridge=${CT_BRIDGE},ip=${CT_IP}"
   [[ "$CT_IP" != "dhcp" && -n "$CT_GW" ]] && net+=",gw=${CT_GW}"
   [[ -n "$CT_VLAN" ]] && net+=",tag=${CT_VLAN}"
+  [[ "$FIREWALL" == "1" ]] && net+=",firewall=1"
   local args=(
     --hostname "$CT_HOSTNAME"
     --cores "$CT_CORES"
@@ -285,6 +304,139 @@ create_container() {
     sleep 2
   done
   die "Container hat nach 120 s kein Netzwerk/DNS (Bridge/VLAN/DHCP prüfen)."
+}
+
+# ---------------------------------------------------------------------- isolation
+
+FW_MARK="# WaidTrack: vom Installer erzeugt"
+
+valid_addresses() { # comma separated IPv4 addresses/networks, no /0
+  local a o; local -a list
+  [[ -n "$1" ]] || return 1
+  IFS=, read -ra list <<<"$1"
+  for a in "${list[@]}"; do
+    [[ "$a" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(/([1-9]|[12][0-9]|3[0-2]))?$ ]] || return 1
+    for o in "${BASH_REMATCH[@]:1:4}"; do ((10#$o <= 255)) || return 1; done
+  done
+}
+
+require_firewall() {
+  # Without this switch Proxmox creates no rules at all, not even for containers with firewall=1
+  if ! grep -qE '^[[:space:]]*enable:[[:space:]]*1' /etc/pve/firewall/cluster.fw 2>/dev/null; then
+    msg_error "Die Proxmox-Firewall ist auf Datacenter-Ebene aus – der Container wäre NICHT abgeschottet."
+    echo "   Einschalten: Datacenter → Firewall → Options → Firewall = Ja" >&2
+    echo "   Vorsicht: Das schützt auch alle PVE-Hosts selbst (Eingang gesperrt). Vorher prüfen, ob dein PC im" >&2
+    echo "   Netz der Hosts liegt oder in der IP-Gruppe „management“ steht, und ob Hosts andere Dienste anbieten (z. B. NFS)." >&2
+    die "Abgebrochen. Bewusst ohne Abschottung installieren: var_firewall=0"
+  fi
+}
+
+write_firewall() { # CTID proxies "dns servers" port ipfilter(0|1)
+  local ctid="$1" proxies="$2" dns="$3" port="$4" ipfilter="$5"
+  local file="/etc/pve/firewall/${ctid}.fw" ns own
+  valid_addresses "$proxies" || die "Ungültige Adresse des Reverse Proxys: $proxies"
+  dns="$(tr -s ' \n' ',' <<<"$dns" | sed 's/^,//; s/,$//')"
+  valid_addresses "$dns" || die "Kein gültiger IPv4-DNS-Server: '${dns}' (var_ns setzen)"
+  [[ "$port" =~ ^[0-9]+$ ]] || die "Ungültiger Port: $port"
+  [[ -z "${var_ssh_from:-}" ]] || valid_addresses "$var_ssh_from" || die "Ungültig: var_ssh_from=$var_ssh_from"
+  if [[ -f "$file" ]] && ! grep -qF "$FW_MARK" "$file"; then
+    die "$file enthält eigene Regeln und wird nicht überschrieben."
+  fi
+  # Networks attached to this host, in case the LAN does not use private addresses
+  own="$(ip -4 route show scope link | awk '$1 ~ /^[0-9.]+\/[0-9]+$/ {print $1}' | sort -u | paste -sd, -)"
+  {
+    echo "$FW_MARK (waidtrack-lxc.sh firewall $ctid)"
+    echo "[OPTIONS]"
+    echo "enable: 1"
+    echo "policy_in: DROP"
+    echo "policy_out: DROP"
+    echo "dhcp: 1"
+    echo "macfilter: 1"
+    echo "radv: 0"
+    echo "ipfilter: $ipfilter"
+    echo "log_level_out: warning"
+    echo
+    echo "[RULES]"
+    echo "IN ACCEPT -source ${proxies} -p tcp -dport ${port}"
+    [[ -n "${var_ssh_from:-}" ]] && echo "IN ACCEPT -source ${var_ssh_from} -p tcp -dport 22"
+    IFS=, read -ra ns <<<"$dns"
+    for d in "${ns[@]}"; do
+      echo "OUT ACCEPT -dest ${d} -p udp -dport 53"
+      echo "OUT ACCEPT -dest ${d} -p tcp -dport 53"
+    done
+    echo "OUT REJECT -dest 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16,127.0.0.0/8,224.0.0.0/3 -log warning"
+    [[ -n "$own" ]] && echo "OUT REJECT -dest ${own} -log warning"
+    # Internet over IPv4 only: LAN devices may have public IPv6 addresses, so IPv6 stays closed (policy)
+    echo "OUT ACCEPT -dest 0.0.0.0/1,128.0.0.0/1 -p tcp -dport 80"
+    echo "OUT ACCEPT -dest 0.0.0.0/1,128.0.0.0/1 -p tcp -dport 443"
+  } >"$file"
+  msg_ok "Firewall-Regeln geschrieben: $file"
+}
+
+ct_reaches() { pct exec "$1" -- timeout 3 bash -c "exec 3<>/dev/tcp/$2/$3" >/dev/null 2>&1; }
+
+measure_before() {
+  local host
+  host="$(hostname -I | awk '{print $1}')"
+  REACHED_BEFORE=0
+  if ct_reaches "$1" "$host" 8006 || ct_reaches "$1" "$host" 22; then REACHED_BEFORE=1; fi
+}
+
+# Try to get out of the container for real; rules on paper are not enough.
+verify_isolation() { # CTID; REACHED_BEFORE = host was reachable before the rules
+  local ctid="$1" ip tries open
+  local -a hosts
+  mapfile -t hosts < <(ip -4 -o addr show scope global | awk '{sub(/\/.*/, "", $4); print $4}')
+  msg_info "Prüfe die Abschottung aus dem Container heraus …"
+  for ((tries = 0; tries < 12; tries++)); do
+    open=""
+    for ip in "${hosts[@]}"; do
+      for port in 22 8006; do ct_reaches "$ctid" "$ip" "$port" && open+=" ${ip}:${port}"; done
+    done
+    [[ -z "$open" ]] && break
+    sleep 5  # pve-firewall applies changes every 10 s
+  done
+  if [[ -n "$open" ]]; then
+    pct stop "$ctid" || true
+    die "NICHT abgeschottet: Der Container erreicht den PVE-Host (${open# }). Container $ctid wurde gestoppt."
+  fi
+  if [[ "${REACHED_BEFORE:-0}" == "1" ]]; then
+    msg_ok "Abgeschottet: PVE-Host vorher erreichbar, jetzt gesperrt"
+  else
+    msg_warn "PVE-Host nicht erreichbar, war es aber schon vorher nicht (galten die Regeln bereits?) – im Zweifel selbst prüfen, siehe docs/INSTALL.md"
+  fi
+  pct exec "$ctid" -- timeout 10 bash -c "exec 3<>/dev/tcp/github.com/443" >/dev/null 2>&1 ||
+    die "Container erreicht das Internet nicht (DNS/Port 443) – var_ns prüfen."
+  msg_ok "Internet (DNS, Ports 80/443) erreichbar"
+}
+
+isolate_container() {
+  [[ "$FIREWALL" == "1" ]] || { msg_warn "Ohne Abschottung (var_firewall=0)"; return; }
+  local dns
+  measure_before "$CTID"
+  # The container is brand new here, so its resolv.conf can be trusted
+  dns="$(pct exec "$CTID" -- awk '$1 == "nameserver" && $2 !~ /:/ {print $2}' /etc/resolv.conf)"
+  write_firewall "$CTID" "$WAIDTRACK_TRUSTED_PROXIES" "$dns" "$WAIDTRACK_PORT" "$([[ "$CT_IP" == dhcp ]] && echo 0 || echo 1)"
+  verify_isolation "$CTID"
+}
+
+# Existing container: nothing is read from inside, it might already be compromised.
+firewall_from_host() {
+  local ctid="${1:-}" conf net0 dns ipfilter=1
+  [[ "$ctid" =~ ^[0-9]+$ ]] || die "Aufruf: … firewall <CTID>"
+  conf="$(pct config "$ctid")" || die "Container $ctid existiert nicht."
+  require_firewall
+  net0="$(sed -n 's/^net0: //p' <<<"$conf")"
+  dns="${var_ns:-$(sed -n 's/^nameserver: //p' <<<"$conf")}"
+  [[ -n "$dns" ]] || die "DNS-Server des Containers angeben: var_ns=<IP>"
+  [[ "$net0" == *ip=dhcp* ]] && ipfilter=0
+  measure_before "$ctid"
+  write_firewall "$ctid" "${var_trusted_proxies:-}" "$dns" "${var_port:-8080}" "$ipfilter"
+  if [[ "$net0" != *firewall=1* ]]; then
+    pct set "$ctid" --net0 "$(sed 's/,firewall=0//' <<<"$net0"),firewall=1"
+    msg_ok "Firewall an der Netzwerkkarte eingeschaltet"
+  fi
+  verify_isolation "$ctid"
 }
 
 run_install() {
@@ -354,7 +506,7 @@ main() {
   case "$cmd" in
     -h | --help | help)
       if [[ -n "$SCRIPT_FILE" && -f "$SCRIPT_FILE" ]]; then
-        sed -n '2,26p' "$SCRIPT_FILE"
+        sed -n '2,32p' "$SCRIPT_FILE"
       else
         echo "Siehe https://github.com/${GH_REPO}/blob/main/docs/INSTALL.md"
       fi
@@ -375,15 +527,19 @@ main() {
     update)
       update_from_host "${2:-}"
       ;;
+    firewall)
+      firewall_from_host "${2:-}"
+      ;;
     install)
       collect_settings
       ensure_template
       create_container
+      isolate_container
       run_install
       show_result
       ;;
     *)
-      die "Unbekannter Befehl: $cmd (install | update <CTID>)"
+      die "Unbekannter Befehl: $cmd (install | update <CTID> | firewall <CTID>)"
       ;;
   esac
 }

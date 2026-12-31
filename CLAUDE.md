@@ -48,6 +48,11 @@ Aufbau und Bezeichnungen orientieren sich daran.
 * `GET /api/auth/me` liefert ohne Anmeldung `null` statt 401, damit CrowdSec normale Besucher nicht sperrt; Fehlversuche liefern 401.
 * Kein offenes „erster Benutzer wird Admin“: Einmal-Link über `waidtrack admin-link` (Token hinter `#`, nie in Logs).
 * CSP in `web/middleware.py`: neue Kartenserver dort bei `TILES` ergänzen. Referrer-Policy nicht auf no-referrer (OSM verlangt Referer).
+* **Ein übernommener Container darf nicht ins LAN, auf PVE-Hosts oder andere Container kommen** (Vorgabe Nutzer). Regeln in der
+  Proxmox-Firewall durch `deploy/pve/waidtrack-lxc.sh` (`write_firewall`, `verify_isolation`), nie im Container. Ausgehend nur DNS und
+  TCP 80/443 ins Internet über IPv4: neue Funktionen dürfen keine LAN-Ziele brauchen (WaidLabel holt ab, WaidTrack ruft nie an).
+  Host-Skripte dürfen Angaben aus einem bestehenden Container nicht vertrauen.
+* systemd-Unit ist eng (SystemCallFilter, ProtectSystem=strict …): nach Änderungen den Dienst wirklich starten.
 * Heikles in `security.audit` protokollieren, nie Passwörter oder Token.
 
 ## Datenmodell (`waidtrack/models.py`)

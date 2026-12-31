@@ -43,10 +43,38 @@ http:
           path: /api/health
 ```
 
-* Den Port 8080 des Containers am besten per Firewall nur für Traefik öffnen.
+* Port 8080 des Containers ist nur für die beim Installieren angegebene Traefik-IP offen (siehe Abschottung).
 * Steht vor Traefik noch ein Proxy (z. B. Cloudflare), muss Traefik dessen `forwardedHeaders.trustedIPs` kennen.
 * Fehlgeschlagene Anmeldungen beantwortet WaidTrack mit 401, bei Sperre mit 429. CrowdSec kann das aus den
   Zugriffslogs von Traefik auswerten. Im Journal (`journalctl -u waidtrack`) steht zusätzlich `login.failed user=… ip=…`.
+
+## Abschottung des Containers
+
+Ziel: Wer die App oder den ganzen Container übernimmt, kommt trotzdem nicht ins LAN, auf PVE-Hosts oder andere Container.
+Die Regeln liegen in der **Proxmox-Firewall** (`/etc/pve/firewall/<CTID>.fw`), also außerhalb des Containers.
+
+| Richtung | Erlaubt |
+|---|---|
+| eingehend | nur Traefik auf den App-Port |
+| ausgehend | DNS zu den eingetragenen Servern, TCP 80/443 ins Internet (Wetter, Updates); private Netze und IPv6 gesperrt |
+
+* **Voraussetzung:** Datacenter → Firewall → Options → Firewall = Ja. Sonst erzeugt Proxmox gar keine Regeln; der Installer
+  bricht dann ab. Achtung: Das Einschalten sperrt auch den Eingang der PVE-Hosts. Zugriff auf Port 8006/22 hat danach nur
+  das lokale Netz der Hosts und die IP-Gruppe `management`; andere Dienste der Hosts (z. B. NFS) brauchen eigene Regeln.
+* Nimm eine feste IP. Nur dann verwirft Proxmox gefälschte Absenderadressen, und der DNS-Server kann außerhalb des LAN liegen.
+* Der Installer prüft aus dem Container heraus, ob der Host wirklich gesperrt ist, und stoppt den Container sonst.
+* Regeln erneuern (neue Traefik-IP, SSH-Freigabe entfernen), auf dem Host:
+
+```bash
+var_trusted_proxies=192.168.1.10 var_ns=9.9.9.9 bash -c "$(curl -fsSL https://raw.githubusercontent.com/rocksandclouds/WaidTrack/main/deploy/pve/waidtrack-lxc.sh)" -- firewall <CTID>
+```
+
+* Selbst prüfen (muss scheitern): `pct exec <CTID> -- timeout 3 bash -c '</dev/tcp/<IP im LAN>/<Port>'`
+
+**Was bleibt:** Ein Angreifer im Container könnte Daten der App lesen und über Port 80/443 mit dem Internet sprechen. Und ein LXC teilt
+sich den Kernel mit dem Host: Gegen eine Kernel-Lücke hilft keine Firewall. Der Container ist deshalb unprivilegiert und der Dienst
+läuft ohne Root mit eingeschränkten Systemaufrufen. `nesting=1` bleibt an, weil systemd diese Einschränkungen sonst nicht einrichten kann.
+Noch stärker trennt nur eine VM; dort läuft `deploy/install.sh` genauso.
 
 ## Update
 
