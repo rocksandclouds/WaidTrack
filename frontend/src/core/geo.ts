@@ -1,0 +1,111 @@
+import type { Boundary, LonLat } from "./types";
+
+/** auf 6 Nachkommastellen (ca. 10 cm) */
+const round = (n: number) => Math.round(n * 1e6) / 1e6;
+
+export const toPosition = (lat: number, lon: number): { lat: number; lon: number } | null =>
+  Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0)
+    ? { lat: round(lat), lon: round(lon) }
+    : null;
+
+/** Fläche in Hektar (Kugel mit mittlerem Erdradius; für Reviergrößen genau genug) */
+export const areaHa = (boundary: Boundary): number => {
+  const rad = Math.PI / 180;
+  const ring = (points: LonLat[]) => {
+    let sum = 0;
+    for (let i = 0; i < points.length - 1; i++) {
+      const [lon1, lat1] = points[i];
+      const [lon2, lat2] = points[i + 1];
+      sum += (lon2 - lon1) * rad * (2 + Math.sin(lat1 * rad) + Math.sin(lat2 * rad));
+    }
+    return Math.abs((sum * 6_371_008.8 ** 2) / 2);
+  };
+  return boundary.reduce((total, [outer, ...holes]) => total + ring(outer) - holes.reduce((s, h) => s + ring(h), 0), 0) / 10_000;
+};
+
+const samePoint = (a: LonLat, b: LonLat) => a[0] === b[0] && a[1] === b[1];
+
+/** Ring prüfen, runden und schließen */
+const toRing = (points: number[][]): LonLat[] => {
+  const ring = points.map(([lon, lat]): LonLat => {
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90) {
+      throw new Error("Die Koordinaten sind nicht in Längen- und Breitengrad (WGS 84). Bitte die Datei in diesem System exportieren.");
+    }
+    return [round(lon), round(lat)];
+  });
+  if (ring.length && !samePoint(ring[0], ring[ring.length - 1])) ring.push([...ring[0]]);
+  if (ring.length < 4) throw new Error("Eine Fläche in der Datei hat weniger als drei Punkte");
+  return ring;
+};
+
+const byTag = (node: Element | Document, name: string): Element[] => [...node.getElementsByTagNameNS("*", name)];
+
+const parseXml = (text: string): Document => {
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  if (doc.getElementsByTagName("parsererror").length) throw new Error("Die Datei ist beschädigt");
+  return doc;
+};
+
+const fromGpx = (doc: Document): Boundary => {
+  const points = (el: Element, tag: string) => byTag(el, tag).map((p) => [Number(p.getAttribute("lon") ?? NaN), Number(p.getAttribute("lat") ?? NaN)]);
+  // ein Track kann in Segmente zerfallen (GPS-Aussetzer), er bleibt eine Runde um das Revier
+  return [...byTag(doc, "trk").map((t) => points(t, "trkpt")), ...byTag(doc, "rte").map((r) => points(r, "rtept"))]
+    .filter((p) => p.length > 2)
+    .map((p) => [toRing(p)]);
+};
+
+const kmlPoints = (el: Element | undefined): number[][] =>
+  (byTag(el!, "coordinates")[0]?.textContent ?? "").trim().split(/\s+/).filter(Boolean).map((c) => c.split(",").map(Number));
+
+const fromKml = (doc: Document): Boundary => {
+  const polygons = byTag(doc, "Polygon").map((p) =>
+    [byTag(p, "outerBoundaryIs")[0] ?? p, ...byTag(p, "innerBoundaryIs")].map((r) => toRing(kmlPoints(r))),
+  );
+  if (polygons.length) return polygons;
+  return byTag(doc, "LineString").map(kmlPoints).filter((p) => p.length > 2).map((p) => [toRing(p)]);
+};
+
+interface GeoJson {
+  type?: string;
+  features?: GeoJson[];
+  geometry?: GeoJson | null;
+  geometries?: GeoJson[];
+  coordinates?: unknown;
+}
+
+const fromGeoJson = (g: GeoJson | null | undefined): { areas: Boundary; lines: Boundary } => {
+  const areas: Boundary = [];
+  const lines: Boundary = [];
+  const visit = (n: GeoJson | null | undefined) => {
+    n?.features?.forEach(visit);
+    n?.geometries?.forEach(visit);
+    if (n?.geometry) visit(n.geometry);
+    if (n?.type === "Polygon") areas.push((n.coordinates as number[][][]).map(toRing));
+    if (n?.type === "MultiPolygon") (n.coordinates as number[][][][]).forEach((p) => areas.push(p.map(toRing)));
+    if (n?.type === "LineString" && (n.coordinates as number[][]).length > 2) lines.push([toRing(n.coordinates as number[][])]);
+  };
+  visit(g);
+  return { areas, lines };
+};
+
+/** Reviergrenze aus GPX, KML oder GeoJSON lesen; geschlossene Linien gelten als Fläche */
+export const parseBoundary = (text: string): Boundary => {
+  const start = text.trimStart().replace(/^\uFEFF/, "");
+  let result: Boundary;
+  if (start.startsWith("PK")) throw new Error("KMZ wird nicht unterstützt – bitte als KML speichern");
+  if (start.startsWith("{")) {
+    let json: GeoJson;
+    try {
+      json = JSON.parse(start) as GeoJson;
+    } catch {
+      throw new Error("Die Datei ist beschädigt");
+    }
+    const { areas, lines } = fromGeoJson(json);
+    result = areas.length ? areas : lines;
+  } else if (start.startsWith("<")) {
+    const doc = parseXml(start);
+    result = doc.documentElement.localName === "gpx" ? fromGpx(doc) : fromKml(doc);
+  } else throw new Error("Unbekanntes Format – möglich sind GPX, KML und GeoJSON");
+  if (!result.length) throw new Error("In der Datei ist keine Fläche und keine Linie");
+  return result;
+};

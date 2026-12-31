@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "waidtrack"
-version = "0.1.0"
+version = "0.2.0"
 description = "Self-hosted hunting ground management: map, stands, tasks, harvest and wind"
 readme = "README.md"
 requires-python = ">=3.11"

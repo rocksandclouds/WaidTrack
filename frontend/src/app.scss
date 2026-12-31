@@ -286,3 +286,135 @@ h2.h4 > .wl-food-icon {
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
   }
 }
+
+// ---------------------------------------------------------------- Karte
+// isolate: Bedienelemente der Karte bleiben unter Navigation und eigenen Knöpfen
+.wl-map {
+  isolation: isolate;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.75rem;
+  background: var(--wl-brown-soft);
+}
+
+.wt-map-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.wt-map-box {
+  position: relative;
+}
+
+.wt-map {
+  height: 58dvh;
+}
+
+.wt-locate {
+  position: absolute;
+  right: 0.65rem;
+  bottom: 1.6rem;
+  z-index: 1;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+@media (min-width: 992px) {
+  .wt-map-page {
+    grid-template-columns: minmax(0, 1fr) 23rem;
+  }
+  .wt-map {
+    height: calc(100dvh - 9rem);
+  }
+  .wt-panel {
+    max-height: calc(100dvh - 9rem);
+    overflow-y: auto;
+  }
+}
+
+.wt-stand {
+  --wt-kind: #39582d;
+}
+.wt-food {
+  --wt-kind: #8f5f27;
+}
+.wt-tech {
+  --wt-kind: #3f5f78;
+}
+
+.wt-pin {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 3px solid var(--wt-kind);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--wt-kind);
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+
+  &::after {
+    content: "";
+    position: absolute;
+    top: 33px;
+    left: 50%;
+    transform: translateX(-50%);
+    border: 7px solid transparent;
+    border-top: 11px solid var(--wt-kind);
+    border-bottom: 0;
+  }
+  &.selected {
+    background: var(--wt-kind);
+    color: #fff;
+  }
+}
+
+.wt-kind {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--wt-kind);
+  border: 2px solid var(--wt-kind);
+}
+
+.wt-kinds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+
+  .btn {
+    display: grid;
+    justify-items: center;
+    gap: 0.25rem;
+    padding: 0.4rem 0.1rem;
+    font-size: 0.66rem;
+  }
+}
+
+.wt-note {
+  white-space: pre-line;
+}
+
+.leaflet-tooltip.wt-name {
+  display: none;
+  padding: 0 0.35rem;
+  line-height: 1.4;
+  border: 0;
+  font-weight: 600;
+  color: #2b2a26;
+  background: rgba(255, 255, 255, 0.85);
+
+  &::before {
+    display: none;
+  }
+  .wt-names & {
+    display: block;
+  }
+}
+
+.list-group-item-action {
+  --bs-list-group-action-color: var(--bs-body-color);
+}

@@ -5,7 +5,7 @@ Fremde Strecken sieht nur, wem sie der Besitzer freigibt – dafür gibt es bewu
 """
 
 PERMISSIONS: dict[str, str] = {
-    "territory.edit": "Revier und Reviergrenzen bearbeiten",
+    "territory.edit": "Reviergrenzen bearbeiten",
     "facilities.edit": "Einrichtungen und No-Go-Wind bearbeiten",
     "tasks.edit": "Aufgaben anlegen, bearbeiten und löschen",
     "tasks.complete": "Aufgaben abhaken",

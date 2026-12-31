@@ -16,5 +16,6 @@ export default defineConfig({
     emptyOutDir: true,
     // Schriften nicht als data:-URL einbetten
     assetsInlineLimit: 0,
+    chunkSizeWarningLimit: 700,
   },
 });

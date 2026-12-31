@@ -76,3 +76,26 @@ export interface AuditEntry {
 }
 
 export type TotpPolicy = "all" | "admins" | "none";
+
+/** [lon, lat] wie in GeoJSON */
+export type LonLat = [number, number];
+/** Koordinaten eines GeoJSON-MultiPolygons: Teilflächen → Ringe (außen, Löcher) → Punkte */
+export type Boundary = LonLat[][][];
+
+export interface TerritoryMap extends Territory {
+  boundary: Boundary | null;
+}
+
+export type FacilityKind = "highseat" | "ladder" | "drive_stand" | "bait" | "salt" | "feeder" | "camera" | "other";
+
+export interface FacilityInput {
+  kind: FacilityKind;
+  name: string;
+  lat: number;
+  lon: number;
+  note: string;
+}
+
+export interface Facility extends FacilityInput {
+  id: number;
+}

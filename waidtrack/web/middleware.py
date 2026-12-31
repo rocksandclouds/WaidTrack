@@ -10,7 +10,7 @@ MAX_BODY = 12_000_000
 # Kartenkacheln und Bilder kommen direkt im Browser von diesen Servern (siehe frontend/src/core/map.ts)
 TILES = (
     "https://tile.openstreetmap.org https://*.tile.opentopomap.org https://server.arcgisonline.com "
-    "https://*.bayernwolke.de"
+    "https://*.bayernwolke.de https://geoservices.bayern.de"
 )
 CSP = "; ".join([
     "default-src 'self'",

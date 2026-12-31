@@ -1,5 +1,6 @@
 import type {
-  AuditEntry, Me, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TotpPolicy, UserInfo, UserInput,
+  AuditEntry, Boundary, Facility, FacilityInput, Me, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
+  TotpPolicy, UserInfo, UserInput,
 } from "./types";
 
 export class ApiError extends Error {
@@ -66,6 +67,14 @@ export const api = {
     post<{ recovery_codes: string[] }>("/auth/totp/confirm", { code }).then((r) => r.recovery_codes),
   sessions: () => get<SessionInfo[]>("/auth/sessions"),
   endSession: (id: number) => del(`/auth/sessions/${id}`),
+
+  territory: (id: number) => get<TerritoryMap>(`/territories/${id}`),
+  saveBoundary: (id: number, boundary: Boundary | null) => put<TerritoryMap>(`/territories/${id}/boundary`, { boundary }),
+  facilities: (id: number) => get<Facility[]>(`/territories/${id}/facilities`),
+  createFacility: (id: number, f: FacilityInput) => post<Facility>(`/territories/${id}/facilities`, f),
+  updateFacility: (id: number, facilityId: number, f: FacilityInput) =>
+    put<Facility>(`/territories/${id}/facilities/${facilityId}`, f),
+  deleteFacility: (id: number, facilityId: number) => del(`/territories/${id}/facilities/${facilityId}`),
 
   users: () => get<UserInfo[]>("/admin/users"),
   createUser: (user: UserInput & { username: string }) =>

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from .permissions import PERMISSIONS
 
@@ -197,3 +197,47 @@ class AuditOut(ORM):
 
 class SystemSettings(BaseModel):
     require_totp: TotpPolicy
+
+
+# ------------------------------------------------------------------ Karte
+
+FacilityKind = Literal["highseat", "ladder", "drive_stand", "bait", "salt", "feeder", "camera", "other"]
+
+Lon = Annotated[float, Field(ge=-180, le=180)]
+Lat = Annotated[float, Field(ge=-90, le=90)]
+Ring = Annotated[list[tuple[Lon, Lat]], Field(min_length=4)]
+Boundary = Annotated[list[Annotated[list[Ring], Field(min_length=1, max_length=100)]], Field(min_length=1, max_length=100)]
+MAX_BOUNDARY_POINTS = 20_000
+
+
+class BoundaryIn(BaseModel):
+    # null = Grenze entfernen
+    boundary: Boundary | None
+
+    @field_validator("boundary")
+    @classmethod
+    def _rings(cls, v):
+        rings = [ring for polygon in v or [] for ring in polygon]
+        if any(ring[0] != ring[-1] for ring in rings):
+            raise ValueError("Die Grenze ist nicht geschlossen")
+        if sum(map(len, rings)) > MAX_BOUNDARY_POINTS:
+            raise ValueError(f"Die Grenze hat mehr als {MAX_BOUNDARY_POINTS} Punkte")
+        return v
+
+
+class TerritoryMap(ORM):
+    id: int
+    name: str
+    boundary: Boundary | None
+
+
+class FacilityIn(BaseModel):
+    kind: FacilityKind
+    name: Name
+    lat: Lat
+    lon: Lon
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+
+
+class FacilityOut(FacilityIn, ORM):
+    id: int

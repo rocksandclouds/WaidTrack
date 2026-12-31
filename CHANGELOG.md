@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.2.0
+
+* Karte mit Luftbild, Gelände- und Straßenkarte; für Bayern Flurstücke und Gemarkungen
+* Reviergrenze zeichnen oder aus GPX, KML, GeoJSON einlesen, mit Größe in Hektar
+* Einrichtungen: Kanzel, Leiter, Drückjagdbock, Kirrung, Salzlecke, Fütterung, Wildkamera, Sonstiges
+
 ## 0.1.0
 
 * Anmeldung mit Passwort und 2FA, Einladungen per Einmal-Link, Login-Sperre

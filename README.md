@@ -3,8 +3,8 @@
 Selbst gehostete Revierverwaltung für Jäger: Karte, Einrichtungen, Aufgaben, Strecke und Wind – für mehrere Benutzer.
 Schwesterprojekt von [WaidLabel](https://github.com/rocksandclouds/WaidLabel).
 
-**Stand 0.1.0:** Grundgerüst mit Anmeldung (Passwort + 2FA), Rollen und Rechten, Verwaltung und Installer.
-Karte, Einrichtungen, Aufgaben, Strecke, Wind und die Anbindung an WaidLabel folgen.
+**Stand 0.2.0:** Karte mit Reviergrenze (zeichnen oder aus GPX/KML/GeoJSON) und Einrichtungen; Flurstücke und Gemarkungen für
+Bayern einblendbar. Anmeldung mit 2FA, Rollen und Rechte, Verwaltung, Installer. Aufgaben, Strecke, Wind und die Anbindung an WaidLabel folgen.
 
 ## Installation auf Proxmox
 
