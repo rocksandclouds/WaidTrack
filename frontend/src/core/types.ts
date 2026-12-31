@@ -119,3 +119,33 @@ export interface FacilityInput {
 export interface Facility extends FacilityInput {
   id: number;
 }
+
+export interface TaskItem {
+  kind: "material" | "tool";
+  name: string;
+  /** frei: „2“, „3 m“ */
+  amount: string;
+}
+
+export interface TaskInput {
+  title: string;
+  /** null = ganzes Revier */
+  facility_id: number | null;
+  note: string;
+  items: TaskItem[];
+  /** JJJJ-MM-TT */
+  due_on: string | null;
+  assignee_id: number | null;
+}
+
+export interface Task extends TaskInput {
+  id: number;
+  assignee_name: string | null;
+  done_at: string | null;
+  done_by_name: string | null;
+}
+
+export interface Member {
+  id: number;
+  display_name: string;
+}

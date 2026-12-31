@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
@@ -299,3 +299,38 @@ class FacilityIn(BaseModel):
 
 class FacilityOut(FacilityIn, ORM):
     id: int
+
+
+# ------------------------------------------------------------------ Aufgaben
+
+
+class TaskItem(BaseModel):
+    kind: Literal["material", "tool"]
+    name: Name
+    # frei: „2“, „3 m“, „1 Eimer“
+    amount: Annotated[str, StringConstraints(strip_whitespace=True, max_length=50)] = ""
+
+
+class TaskIn(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    facility_id: int | None = None
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+    items: Annotated[list[TaskItem], Field(max_length=50)] = []
+    due_on: date | None = None
+    assignee_id: int | None = None
+
+
+class TaskOut(TaskIn, ORM):
+    id: int
+    assignee_name: str | None
+    done_at: datetime | None
+    done_by_name: str | None
+
+
+class TaskDone(BaseModel):
+    done: bool
+
+
+class MemberOut(ORM):
+    id: int
+    display_name: str

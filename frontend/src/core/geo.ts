@@ -36,6 +36,27 @@ export const pointInBoundary = ([x, y]: LonLat, boundary: Boundary): boolean => 
   return inside;
 };
 
+export type BoundaryFormat = "geojson" | "gpx" | "kml";
+
+/** Reviergrenze als Dateiinhalt; GPX kennt keine Flächen, dort wird jeder Ring ein eigener Track */
+export const formatBoundary = (boundary: Boundary, name: string, format: BoundaryFormat): string => {
+  if (format === "geojson") {
+    return JSON.stringify({ type: "FeatureCollection", features: [{ type: "Feature", properties: { name }, geometry: { type: "MultiPolygon", coordinates: boundary } }] });
+  }
+  const title = name.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const head = '<?xml version="1.0" encoding="UTF-8"?>\n';
+  if (format === "gpx") {
+    const tracks = boundary.flatMap((polygon) => polygon.map((ring, i) =>
+      `<trk><name>${title}${i ? " (ausgenommen)" : ""}</name><trkseg>${ring.map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`).join("")}</trkseg></trk>`));
+    return `${head}<gpx version="1.1" creator="WaidTrack" xmlns="http://www.topografix.com/GPX/1/1">${tracks.join("\n")}</gpx>\n`;
+  }
+  const polygons = boundary.map((polygon) => `<Polygon>${polygon.map((ring, i) => {
+    const side = i ? "innerBoundaryIs" : "outerBoundaryIs";
+    return `<${side}><LinearRing><coordinates>${ring.map((p) => p.join(",")).join(" ")}</coordinates></LinearRing></${side}>`;
+  }).join("")}</Polygon>`);
+  return `${head}<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${title}</name><Placemark><name>${title}</name><Style><LineStyle><color>ff0f48d9</color><width>3</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style><MultiGeometry>${polygons.join("\n")}</MultiGeometry></Placemark></Document></kml>\n`;
+};
+
 const samePoint = (a: LonLat, b: LonLat) => a[0] === b[0] && a[1] === b[1];
 
 /** Ring prüfen, runden und schließen */

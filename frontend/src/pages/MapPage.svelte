@@ -4,13 +4,17 @@
   import FacilityIcon from "../components/FacilityIcon.svelte";
   import Icon from "../components/Icon.svelte";
   import ParcelPicker from "../components/ParcelPicker.svelte";
+  import TaskForm from "../components/TaskForm.svelte";
+  import TaskItem from "../components/TaskItem.svelte";
   import { api } from "../core/api";
   import { FACILITY_KINDS } from "../core/facilities";
-  import { areaHa, parseBoundary, toPosition } from "../core/geo";
+  import { areaHa, type BoundaryFormat, formatBoundary, parseBoundary, toPosition } from "../core/geo";
   import { boundaryLayer, createMap, facilityIcon, L, toLatLngs } from "../core/map";
+  import { router } from "../core/router.svelte";
   import { session } from "../core/session.svelte";
+  import { byUrgency } from "../core/tasks";
   import { toasts } from "../core/toasts.svelte";
-  import type { Boundary, Facility } from "../core/types";
+  import type { Boundary, Facility, Task } from "../core/types";
 
   let { territoryId }: { territoryId: number } = $props();
 
@@ -18,6 +22,10 @@
   let map = $state.raw<L.Map>();
   let boundary = $state.raw<Boundary | null>(null);
   let facilities = $state.raw<Facility[]>([]);
+  /** offene Aufgaben; gerade abgehakte bleiben bis zum nächsten Laden stehen */
+  let tasks = $state.raw<Task[]>([]);
+  /** Aufgabe im Formular; "new" = neue für die gewählte Einrichtung */
+  let taskEdit = $state.raw<Task | "new" | null>(null);
   let loaded = $state(false);
   let selectedId = $state<number | null>(null);
   let draft = $state<FacilityDraft | null>(null);
@@ -33,6 +41,13 @@
   let picking = $state.raw<Boundary | null>(null);
 
   const selected = $derived(facilities.find((f) => f.id === selectedId) ?? null);
+  const openTasks = $derived(tasks.filter((t) => !t.done_at));
+  const openCount = $derived(openTasks.reduce((m, t) => (t.facility_id === null ? m : m.set(t.facility_id, (m.get(t.facility_id) ?? 0) + 1)), new Map<number, number>()));
+  const selectedTasks = $derived(tasks.filter((t) => t.facility_id === selectedId));
+  $effect(() => {
+    void selectedId;
+    taskEdit = null;
+  });
   const ha = (n: number) => `${n.toLocaleString("de-DE", { maximumFractionDigits: n < 100 ? 1 : 0 })} ha`;
 
   const run = async (fn: () => Promise<void>) => {
@@ -82,11 +97,15 @@
 
   const load = async (m: L.Map) => {
     try {
-      const [t, f] = await Promise.all([api.territory(territoryId), api.facilities(territoryId)]);
+      const [t, f, open] = await Promise.all([api.territory(territoryId), api.facilities(territoryId), api.tasks(territoryId)]);
       boundary = t.boundary;
       facilities = f;
+      tasks = open;
       loaded = true;
-      showAll(m);
+      // Verweis aus der Aufgabenliste
+      const wanted = f.find((x) => x.id === Number(router.query.get("einrichtung")));
+      if (wanted) show(wanted);
+      else showAll(m);
     } catch (e) {
       toasts.error(e);
     }
@@ -115,7 +134,7 @@
       // Tooltip als Element: der Name ist eine freie Eingabe
       const name = document.createElement("span");
       name.textContent = f.name;
-      L.marker([f.lat, f.lon], { icon: facilityIcon(f.kind, f.id === selectedId), title: f.name, riseOnHover: true, pmIgnore: true, zIndexOffset: f.id === selectedId ? 1000 : 0 })
+      L.marker([f.lat, f.lon], { icon: facilityIcon(f.kind, f.id === selectedId, openCount.get(f.id)), title: f.name, riseOnHover: true, pmIgnore: true, zIndexOffset: f.id === selectedId ? 1000 : 0 })
         .bindTooltip(name, { permanent: true, direction: "bottom", className: "wt-name" })
         .on("click", () => {
           if (!draft && !editing) selectedId = f.id;
@@ -160,7 +179,9 @@
 
   const remove = () => {
     const d = draft;
-    if (!d || d.id === null || !confirm(`„${d.name}“ löschen?`)) return;
+    if (!d || d.id === null) return;
+    const count = openCount.get(d.id);
+    if (!confirm(`„${d.name}“ löschen?${count ? ` ${count === 1 ? "Eine offene Aufgabe wird" : `${count} offene Aufgaben werden`} mit gelöscht.` : ""}`)) return;
     void run(async () => {
       await api.deleteFacility(territoryId, d.id!);
       facilities = facilities.filter((f) => f.id !== d.id);
@@ -285,6 +306,20 @@
     }
   };
 
+  const exportBoundary = (format: BoundaryFormat) => {
+    const name = session.territory?.name ?? "Revier";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([formatBoundary(boundary!, name, format)], { type: "application/octet-stream" }));
+    a.download = `${name.replace(/[^\p{L}\p{N}_-]+/gu, "-")}-Grenze.${format}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  };
+
+  const taskSaved = (task: Task) => {
+    tasks = [...tasks.filter((t) => t.id !== task.id), task].sort(byUrgency);
+    taskEdit = null;
+  };
+
   const saveBoundary = () => {
     const next = drawn();
     if (!next.length && boundary && !confirm("Reviergrenze entfernen?")) return;
@@ -335,9 +370,20 @@
           {#if selected.note}<p class="mt-2 mb-0 wt-note">{selected.note}</p>{/if}
           <div class="d-flex flex-wrap gap-2 mt-3">
             <a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination={selected.lat},{selected.lon}"><Icon icon="directions" /> Route</a>
+            {#if session.can("tasks.edit")}<button class="btn btn-sm btn-outline-secondary" onclick={() => (taskEdit = "new")}><Icon icon="add_task" /> Aufgabe</button>{/if}
             {#if session.can("facilities.edit")}<button class="btn btn-sm btn-outline-secondary" onclick={() => edit(selected)}><Icon icon="edit" /> Bearbeiten</button>{/if}
           </div>
+          {#if selectedTasks.length}
+            <div class="wt-tasks mt-3">
+              {#each selectedTasks as t (t.id)}<TaskItem task={t} {territoryId} onchange={(n) => (tasks = tasks.map((x) => (x.id === n.id ? n : x)))} onedit={() => (taskEdit = t)} />{/each}
+            </div>
+          {/if}
         </div>
+        {#if taskEdit}
+          {#key taskEdit}
+            <TaskForm {territoryId} {facilities} facilityId={selected.id} task={taskEdit === "new" ? null : taskEdit} onsaved={taskSaved} ondeleted={(id) => { tasks = tasks.filter((t) => t.id !== id); taskEdit = null; }} oncancel={() => (taskEdit = null)} />
+          {/key}
+        {/if}
       {/if}
       <div class="d-flex flex-wrap gap-2 mb-3">
         {#if session.can("facilities.edit")}<button class="btn btn-success" disabled={!loaded} onclick={add}><Icon icon="add_location_alt" /> Einrichtung</button>{/if}
@@ -349,9 +395,21 @@
           {#each facilities as f (f.id)}
             <button class={["list-group-item list-group-item-action d-flex align-items-center gap-2", { "list-group-item-success": f.id === selectedId }]} onclick={() => show(f)}>
               <FacilityIcon kind={f.kind} /><span>{f.name}<span class="d-block small text-secondary">{FACILITY_KINDS[f.kind].label}</span></span>
+              {#if openCount.get(f.id)}<span class="badge text-bg-warning ms-auto" title="offene Aufgaben">{openCount.get(f.id)}</span>{/if}
             </button>
           {/each}
         </div>
+        {#if boundary}
+          <details class="mt-3 small">
+            <summary>Reviergrenze als Datei speichern</summary>
+            <div class="d-flex flex-wrap gap-2 my-2">
+              <button class="btn btn-sm btn-outline-secondary" onclick={() => exportBoundary("gpx")}>GPX</button>
+              <button class="btn btn-sm btn-outline-secondary" onclick={() => exportBoundary("kml")}>KML</button>
+              <button class="btn btn-sm btn-outline-secondary" onclick={() => exportBoundary("geojson")}>GeoJSON</button>
+            </div>
+            <span class="text-secondary">GPX für Navigationsgeräte und Wander-Apps, KML für Google Earth, GeoJSON für Kartenprogramme und als Sicherung. GPX speichert ausgenommene Flächen als eigene Linien.</span>
+          </details>
+        {/if}
       {/if}
     {/if}
   </div>

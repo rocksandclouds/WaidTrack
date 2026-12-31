@@ -15,7 +15,7 @@ Aufbau und Bezeichnungen orientieren sich daran.
 1. ✅ Grundgerüst, Anmeldung, Rollen/Rechte, Installer (0.1.0)
 2. ✅ Karte: Reviergrenzen (zeichnen, GPX/KML/GeoJSON importieren), Einrichtungen (0.2.0)
    Flurstücke an- und abwählen (0.3.0)
-3. Aufgaben je Einrichtung mit Material/Werkzeug
+3. ✅ Aufgaben je Einrichtung mit Material/Werkzeug, Zuständigen, Fälligkeit (0.4.0)
 4. Strecke: Fotos (GPS aus EXIF, Pin von Hand änderbar, „Mein Standort“), Einrichtung/Schussposition und Fundort
 5. Wind: Open-Meteo, No-Go-Sektoren je Einrichtung, Zeitregler
 6. API für WaidLabel und Import dort
@@ -63,7 +63,7 @@ Aufbau und Bezeichnungen orientieren sich daran.
 ## Datenmodell (`waidtrack/models.py`)
 
 `users`, `recovery_codes`, `sessions`, `password_links` (Einladung/Zurücksetzen, 72 h, einmalig), `login_failures`, `audit_log`,
-`territories` (boundary), `facilities` (territory, kind, name, lat/lon, note), `roles` (permissions als JSON), `memberships` (user, territory, role), `settings`.
+`territories` (boundary), `facilities` (territory, kind, name, lat/lon, note), `tasks` (facility oder ganzes Revier, items als JSON, due_on, assignee, done_at/done_by; Einrichtung löschen löscht ihre Aufgaben), `roles` (permissions als JSON), `memberships` (user, territory, role), `settings`.
 Zeiten: Typ `UTC` (in der DB ohne Zeitzone, in Python mit).
 
 **Migrationen:** 0.1.0 ist installiert, also nur neue Revisionen, mit Test. `territories` nie per batch neu bauen (Mitgliedschaften hängen per CASCADE daran). `waidtrack init` = migrate + seed (nur leere Bereiche).
@@ -72,7 +72,7 @@ Zeiten: Typ `UTC` (in der DB ohne Zeitzone, in Python mit).
 
 ```
 waidtrack/       config, db, models, schemas, permissions, security, seed, backup, parcels, cli, migrations/, districts.csv
-  web/           app, middleware, deps, routes_{auth,admin,territory}.py, dist/ (gebaut, nicht im Git)
+  web/           app, middleware, deps, routes_{auth,admin,territory,tasks}.py, dist/ (gebaut, nicht im Git)
 frontend/src/    core/ (api, session, router, theme, toasts, types), components/, pages/
 deploy/          install.sh (idempotent = Update), update.sh, backup.sh, build-frontend.sh, systemd/, pve/waidtrack-lxc.sh
 docs/INSTALL.md  Installation, Traefik, CrowdSec

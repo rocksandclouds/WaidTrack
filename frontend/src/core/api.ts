@@ -1,6 +1,6 @@
 import type {
-  AuditEntry, Boundary, Facility, FacilityInput, Me, Parcel, ParcelInfo, ParcelKind, ParcelStatus, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
-  TotpPolicy, UserInfo, UserInput,
+  AuditEntry, Boundary, Facility, FacilityInput, Me, Member, Parcel, ParcelInfo, ParcelKind, ParcelStatus, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
+  Task, TaskInput, TotpPolicy, UserInfo, UserInput,
 } from "./types";
 
 export class ApiError extends Error {
@@ -81,6 +81,13 @@ export const api = {
   updateFacility: (id: number, facilityId: number, f: FacilityInput) =>
     put<Facility>(`/territories/${id}/facilities/${facilityId}`, f),
   deleteFacility: (id: number, facilityId: number) => del(`/territories/${id}/facilities/${facilityId}`),
+
+  members: (id: number) => get<Member[]>(`/territories/${id}/members`),
+  tasks: (id: number, done = false) => get<Task[]>(`/territories/${id}/tasks?done=${done}`),
+  createTask: (id: number, t: TaskInput) => post<Task>(`/territories/${id}/tasks`, t),
+  updateTask: (id: number, taskId: number, t: TaskInput) => put<Task>(`/territories/${id}/tasks/${taskId}`, t),
+  completeTask: (id: number, taskId: number, done: boolean) => put<Task>(`/territories/${id}/tasks/${taskId}/done`, { done }),
+  deleteTask: (id: number, taskId: number) => del(`/territories/${id}/tasks/${taskId}`),
 
   users: () => get<UserInfo[]>("/admin/users"),
   createUser: (user: UserInput & { username: string }) =>

@@ -87,10 +87,17 @@ export const boundaryLayer = (boundary: Boundary): L.FeatureGroup => {
 };
 
 /** Pin einer Einrichtung; die Spitze zeigt auf die Position */
-export const facilityIcon = (kind: FacilityKind, selected = false): L.DivIcon => {
+export const facilityIcon = (kind: FacilityKind, selected = false, tasks = 0): L.DivIcon => {
   const el = document.createElement("div");
   el.className = `wt-pin wt-${FACILITY_KINDS[kind].group}${selected ? " selected" : ""}`;
   // nur feste Zeichnungen aus facilities.ts, keine Eingaben
   el.innerHTML = facilitySvg(kind);
+  if (tasks) {
+    const badge = document.createElement("span");
+    badge.className = "wt-badge";
+    badge.textContent = String(tasks);
+    badge.title = tasks === 1 ? "1 offene Aufgabe" : `${tasks} offene Aufgaben`;
+    el.append(badge);
+  }
   return L.divIcon({ html: el, className: "", iconSize: [38, 46], iconAnchor: [19, 46], tooltipAnchor: [0, 2] });
 };

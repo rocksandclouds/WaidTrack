@@ -10,6 +10,7 @@
   import Admin from "./pages/Admin.svelte";
   import Home from "./pages/Home.svelte";
   import Login from "./pages/Login.svelte";
+  import Tasks from "./pages/Tasks.svelte";
   import SetPassword from "./pages/SetPassword.svelte";
 
   session.load();
@@ -27,8 +28,8 @@
   };
 </script>
 
-{#snippet themeButton()}
-  <button class="btn btn-outline-secondary" title="Hell/Dunkel" aria-label="Hell/Dunkel umschalten" onclick={() => theme.toggle()}><Icon icon={theme.current === "dark" ? "light_mode" : "dark_mode"} /></button>
+{#snippet themeButton(extra = "")}
+  <button class="btn btn-outline-secondary {extra}" title="Hell/Dunkel" aria-label="Hell/Dunkel umschalten" onclick={() => theme.toggle()}><Icon icon={theme.current === "dark" ? "light_mode" : "dark_mode"} /></button>
 {/snippet}
 
 {#if linkToken || !user || user.totp_missing}
@@ -57,18 +58,26 @@
     <div class="container flex-nowrap">
       <a class="navbar-brand" href="#/"><Wordmark /></a>
       <div class="d-flex align-items-center gap-2">
+        {#if session.territory}
+          <a class={["nav-link", { active: router.path === "/" }]} href="#/" title="Karte" aria-label="Karte"><Icon icon="map" /><span class="d-none d-md-inline"> Karte</span></a>
+          <a class={["nav-link", { active: router.path === "/aufgaben" }]} href="#/aufgaben" title="Aufgaben" aria-label="Aufgaben"><Icon icon="checklist" /><span class="d-none d-md-inline"> Aufgaben</span></a>
+        {/if}
         {#if user.is_admin}
           <a class={["nav-link", { active: adminTab }]} href="#/verwaltung" title="Verwaltung" aria-label="Verwaltung"><Icon icon="admin_panel_settings" /><span class="d-none d-md-inline"> Verwaltung</span></a>
         {/if}
         <a class={["nav-link", { active: router.path === "/konto" }]} href="#/konto" title="Mein Konto" aria-label="Mein Konto"><Icon icon="account_circle" /><span class="d-none d-md-inline"> {user.display_name}</span></a>
-        {@render themeButton()}
-        <button class="btn btn-outline-secondary" title="Abmelden" aria-label="Abmelden" onclick={logout}><Icon icon="logout" /></button>
+        <!-- am Handy ist hier kein Platz, dort stehen beide auf der Kontoseite -->
+        {@render themeButton("d-none d-md-block")}
+        <button class="btn btn-outline-secondary d-none d-md-block" title="Abmelden" aria-label="Abmelden" onclick={logout}><Icon icon="logout" /></button>
       </div>
     </div>
   </nav>
   <main class="container py-4">
-    {#if router.path === "/konto"}<Account />
+    {#if router.path === "/konto"}
+      <div class="d-flex d-md-none gap-2 mb-3">{@render themeButton()}<button class="btn btn-outline-secondary" onclick={logout}><Icon icon="logout" /> Abmelden</button></div>
+      <Account />
     {:else if adminTab && user.is_admin}<Admin tab={adminTab[1] ?? ""} />
+    {:else if router.path === "/aufgaben" && session.territory}<Tasks territoryId={session.territory.id} />
     {:else}<Home />{/if}
   </main>
   <footer class="container pb-4 small text-secondary">WaidTrack {__WAIDTRACK_VERSION__}</footer>

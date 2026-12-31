@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { areaHa, parseBoundary, pointInBoundary, toPosition } from "./geo";
+import { areaHa, formatBoundary, parseBoundary, pointInBoundary, toPosition } from "./geo";
 import type { LonLat } from "./types";
 
 const RING: LonLat[] = [[11, 48], [11.01, 48], [11.01, 48.01], [11, 48.01], [11, 48]];
@@ -53,4 +53,16 @@ it("Punkt in der Grenze, Loch ausgenommen", () => {
   expect(pointInBoundary([20.5, 20.5], boundary)).toBe(true);
   expect(pointInBoundary([15, 5], boundary)).toBe(false);
   expect(pointInBoundary([1, 1], [])).toBe(false);
+});
+
+it("exportiert so, dass der eigene Import dasselbe ergibt", () => {
+  const hole: LonLat[] = [[11.002, 48.002], [11.004, 48.002], [11.004, 48.004], [11.002, 48.002]];
+  const boundary = [[RING, hole], [RING]];
+  const name = 'Moos & <Wald> "1"';
+  expect(parseBoundary(formatBoundary(boundary, name, "geojson"))).toEqual(boundary);
+  expect(parseBoundary(formatBoundary(boundary, name, "kml"))).toEqual(boundary);
+  const doc = new DOMParser().parseFromString(formatBoundary(boundary, name, "kml"), "application/xml");
+  expect(doc.getElementsByTagName("name")[0].textContent).toBe(name);
+  // GPX hat keine Löcher: jeder Ring einzeln
+  expect(parseBoundary(formatBoundary(boundary, name, "gpx"))).toEqual([[RING], [hole], [RING]]);
 });

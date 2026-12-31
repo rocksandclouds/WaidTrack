@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.4.0
+
+* Aufgaben je Einrichtung oder fürs ganze Revier: Material und Werkzeug, Zuständige, Fälligkeit, Abhaken; Zahl offener Aufgaben am Pin
+* Packliste über alle oder nur die eigenen offenen Aufgaben
+* Reviergrenze als GPX, KML oder GeoJSON speichern
+
 ## 0.3.2
 
 * Flurstücke nach amtlicher Nutzung im ganzen Revier abwählen: Wohnen, Hofstellen, Gewerbe/Öffentliches, Straßen innerorts

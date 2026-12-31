@@ -404,6 +404,52 @@ h2.h4 > .wl-food-icon {
   }
 }
 
+.wt-badge {
+  position: absolute;
+  top: -8px;
+  right: -9px;
+  min-width: 20px;
+  padding: 0 4px;
+  border: 2px solid #fff;
+  border-radius: 10px;
+  background: #c92a2a;
+  color: #fff;
+  font: 700 11px/16px sans-serif;
+  text-align: center;
+}
+
+.wt-column {
+  max-width: 46rem;
+  margin: 0 auto;
+}
+
+.wt-task {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  padding: 0.75rem 1rem;
+
+  & + & {
+    border-top: 1px solid var(--bs-border-color);
+  }
+  .wt-tasks & {
+    padding: 0.6rem 0;
+  }
+  .form-check-input {
+    flex-shrink: 0;
+    width: 1.4em;
+    height: 1.4em;
+    margin-top: 0.1em;
+  }
+  .small > :not(.d-none) + * {
+    margin-left: 0.6rem;
+  }
+}
+
+.wt-amount {
+  max-width: 6rem;
+}
+
 .wt-note {
   white-space: pre-line;
 }
@@ -427,4 +473,8 @@ h2.h4 > .wl-food-icon {
 
 .list-group-item-action {
   --bs-list-group-action-color: var(--bs-body-color);
+}
+
+.wl-navbar .nav-link .material-icons + span {
+  margin-left: 0.3rem;
 }

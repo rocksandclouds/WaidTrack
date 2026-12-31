@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
@@ -141,6 +141,38 @@ class Facility(Base):
     lon: Mapped[float] = mapped_column(Float)
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
+
+
+class Task(Base):
+    """Aufgabe im Revier, meist an einer Einrichtung"""
+
+    __tablename__ = "tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    territory_id: Mapped[int] = mapped_column(ForeignKey("territories.id", ondelete="CASCADE"), index=True)
+    # NULL = für das ganze Revier
+    facility_id: Mapped[int | None] = mapped_column(ForeignKey("facilities.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    note: Mapped[str] = mapped_column(Text, default="")
+    # Material und Werkzeug, siehe schemas.TaskItem
+    items: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    # NULL = offen
+    done_at: Mapped[datetime | None] = mapped_column(UTC, nullable=True)
+    done_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(UTC, default=utcnow)
+
+    assignee: Mapped[User | None] = relationship(foreign_keys=assignee_id, lazy="joined")
+    done_by: Mapped[User | None] = relationship(foreign_keys=done_by_id, lazy="joined")
+
+    @property
+    def assignee_name(self) -> str | None:
+        return self.assignee and self.assignee.display_name
+
+    @property
+    def done_by_name(self) -> str | None:
+        return self.done_by and self.done_by.display_name
 
 
 class Role(Base):
