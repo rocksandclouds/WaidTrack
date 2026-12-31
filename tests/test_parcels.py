@@ -6,6 +6,7 @@ import zipfile
 
 import numpy as np
 import pytest
+import shapefile
 import shapely
 
 from waidtrack import parcels
@@ -28,6 +29,14 @@ def geopackage(file, shapes):
             db.execute("INSERT INTO flurstuecksnaeherung (geom, id) VALUES (?, ?)", (head + shapely.to_wkb(shapely.MultiPolygon([shape])), i))
 
 
+def land_use(file, areas):
+    with shapefile.Writer(str(file), encoding="utf-8") as w:
+        w.field("nutzart", "C", 254)
+        for kind, shape in areas:
+            w.shape(shapely.geometry.mapping(shapely.geometry.polygon.orient(shape, -1)))
+            w.record(kind)
+
+
 def lonlat(shape):
     return parcels._coordinates(shapely.MultiPolygon([shapely.transform(shape, parcels.to_lonlat)]))
 
@@ -40,8 +49,14 @@ def hectares(boundary):
 def grid(app, tmp_path):
     """3 × 3 Flurstücke zu je einem Hektar, Nummer = 10 * Reihe + Spalte; die Mitte (11) fehlt im Datensatz"""
     geopackage(tmp_path / "q.gpkg", {10 * r + c: box(c, r) for r in range(3) for c in range(3) if (r, c) != (1, 1)})
+    # 0 Wohnen, 1 Straße zwischen 0 und 2 (Hof), 10 Straße im Feld, 12 nur zu einem Drittel Wohnen
+    land_use(tmp_path / "use", [
+        ("Wohnbaufläche", box(0, 0)), ("Straßenverkehr", box(1, 0)), ("Fläche gemischter Nutzung", box(2, 0)),
+        ("Friedhof", shapely.box(E + 100, N - 90, E + 200, N - 0.2)), ("Straßenverkehr", box(0, 1)),
+        ("Wohnbaufläche", shapely.box(E + 200, N + 100, E + 230, N + 200)), ("Wald", box(0, 2)),
+    ])
     (tmp_path / "parcels").mkdir()
-    parcels.convert(tmp_path / "q.gpkg", tmp_path / "parcels" / "09778.db")
+    parcels.convert(tmp_path / "q.gpkg", tmp_path / "use", tmp_path / "parcels" / "09778.db")
 
 
 def view(c, *size):
@@ -96,6 +111,27 @@ def test_merge(admin, add_user, grid):
     assert merge(admin, boundary=[[[[100, 48], [101, 48], [101, 49], [100, 48]]]], add=[0]).status_code == 422
 
 
+def test_kinds(admin, add_user, grid, tmp_path):
+    assert {p["id"]: p["kind"] for p in view(admin).json()} == {0: "home", 1: "street", 2: "farm", 10: "", 12: "", 20: "", 21: "", 22: ""}
+    around = lonlat(shapely.box(E - 5, N - 5, E + 305, N + 305))
+
+    def find(c, boundary, *kinds):
+        return c.post(T + "/parcels/by-kind", json={"boundary": boundary, "kinds": kinds})
+
+    assert [p["id"] for p in find(admin, around, "home").json()] == [0]
+    assert {p["id"] for p in find(admin, around, "home", "farm", "street").json()} == {0, 1, 2}
+    assert find(admin, lonlat(box(2, 2)), "home").json() == []
+    assert find(admin, around, "wald").status_code == 422
+    assert find(add_user("jo"), around, "home").status_code == 403
+
+    # Datei aus 0.3.0 ohne Art: Auswahl geht weiter, nach Art kommt ein Hinweis
+    with sqlite3.connect(tmp_path / "parcels" / "09778.db") as db:
+        db.execute("ALTER TABLE parcels DROP COLUMN kind")
+    assert {p["kind"] for p in view(admin).json()} == {""}
+    assert admin.get("/api/admin/parcels").json()["loaded"][0]["outdated"] is True
+    assert "neu laden" in find(admin, around, "home").json()["detail"]
+
+
 def test_untouched_boundary_when_nothing_is_loaded(admin):
     assert view(admin).json() == []
     assert admin.get("/api/admin/parcels").json() == {"loaded": [], "job": None}
@@ -112,14 +148,18 @@ def wait(c):
 
 def test_load(admin, add_user, tmp_path, monkeypatch):
     geopackage(tmp_path / "q.gpkg", {1: box(0, 0)})
-    data = io.BytesIO()
+    land_use(tmp_path / "use", [("Wohnbaufläche", box(0, 0))])
+    data, use = io.BytesIO(), io.BytesIO()
     with zipfile.ZipFile(data, "w") as z:
         z.write(tmp_path / "q.gpkg", "09778.gpkg")
+    with zipfile.ZipFile(use, "w") as z:
+        for part in ("shp", "shx", "dbf"):
+            z.write(tmp_path / f"use.{part}", f"Nutzung.{part}")
     asked = []
 
     def download(url, target):
         asked.append(url)
-        target.write_bytes(data.getvalue())
+        target.write_bytes((use if "/tn_" in url else data).getvalue())
 
     monkeypatch.setattr(parcels, "_job", None)
     monkeypatch.setattr(parcels, "_download", download)
@@ -129,7 +169,7 @@ def test_load(admin, add_user, tmp_path, monkeypatch):
     assert admin.post("/api/admin/parcels/12345").status_code == 404
     assert admin.post("/api/admin/parcels/09778").status_code == 202
     assert wait(admin)["step"] == "done"
-    assert asked == [parcels.SOURCE + "/09778.gpkg.zip"]
+    assert asked == [parcels.SOURCE + "/09778.gpkg.zip", parcels.LAND_USE + "/tn_09778.zip"]
     loaded = admin.get("/api/admin/parcels").json()["loaded"]
     assert [(d["name"], d["count"]) for d in loaded] == [("Unterallgäu (Landkreis)", 1)]
     assert [p["id"] for p in view(admin).json()] == [1]

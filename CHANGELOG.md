@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.3.2
+
+* Flurstücke nach amtlicher Nutzung im ganzen Revier abwählen: Wohnen, Hofstellen, Gewerbe/Öffentliches, Straßen innerorts
+* Einzelne fehlerhafte Flurstücksflächen behoben. Geladene Landkreise dafür einmal neu laden
+
 ## 0.3.1
 
 * Flurstücke mit einem Rechteck gesammelt dazunehmen oder herausnehmen, Änderungen rückgängig machen

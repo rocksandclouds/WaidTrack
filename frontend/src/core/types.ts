@@ -87,16 +87,22 @@ export interface TerritoryMap extends Territory {
 }
 
 /** Flurstück (Näherung, siehe waidtrack/parcels.py) */
-export interface Parcel {
+export interface ParcelInfo {
   id: number;
+  ha: number;
+  /** Gruppe zum Abwählen; leer = Wald, Feld … */
+  kind: ParcelKind | "";
+}
+export type ParcelKind = "home" | "farm" | "public" | "street";
+
+export interface Parcel extends ParcelInfo {
   /** liegt sicher innerhalb */
   point: LonLat;
-  ha: number;
   shape: Boundary;
 }
 
 export interface ParcelStatus {
-  loaded: { key: string; name: string; count: number; loaded_at: string; bytes: number }[];
+  loaded: { key: string; name: string; count: number; loaded_at: string; bytes: number; outdated: boolean }[];
   job: { key: string; name: string; step: "download" | "convert" | "done" | "failed"; percent: number; error: string } | null;
 }
 

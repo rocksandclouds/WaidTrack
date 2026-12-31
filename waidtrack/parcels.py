@@ -3,6 +3,7 @@
 Bayern gibt Flurstücke frei nur als Kartenbild heraus. Die „Flurstücksnäherung Bayern“ (Minonexus GmbH, CC BY 4.0)
 hat daraus Flächen gerechnet: nicht amtlich, ohne Flurstücksnummern. Je Landkreis wird sie auf Wunsch des
 Administrators geladen und als eigene SQLite-Datei abgelegt (neu ladbar, deshalb nicht in der Sicherung).
+Die Art (Wohnen, Hofstelle …) kommt aus der amtlichen „Tatsächlichen Nutzung“ (BVV, CC BY 4.0).
 Geometrien liegen als WKB in UTM 32 (Meter), nach außen gehen Längen- und Breitengrade.
 """
 
@@ -22,6 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+import shapefile
 import shapely
 from shapely import MultiPolygon, Polygon
 
@@ -30,6 +32,7 @@ from .config import get_settings
 log = logging.getLogger(__name__)
 
 SOURCE = "https://data.minonexus.com/flurstuecksnaeherung-bayern"
+LAND_USE = "https://download1.bayernwolke.de/a/tn/lkr"
 MAX_DOWNLOAD = 600_000_000
 MAX_UNPACKED = 3_000_000_000
 # mehr zeigt die Karte nicht auf einmal
@@ -38,6 +41,20 @@ MAX_SNAPPED = 20_000
 MAX_POINTS = 20_000
 # Toleranzen in Metern: Anzeige/Ablage, Lücken zwischen Flurstücken, dünne Reste nach dem Abziehen
 SIMPLIFY, GAP, SLIVER = 0.5, 1.0, 0.5
+
+
+# Nutzungsart der Vermessungsverwaltung → Gruppe zum Abwählen; alles andere (Wald, Feld, Wasser …) bleibt ohne
+KINDS = {
+    "Wohnbaufläche": "home",
+    "Fläche gemischter Nutzung": "farm",
+    "Industrie- und Gewerbefläche": "public",
+    "Fläche besonderer funktionaler Prägung": "public",
+    "Friedhof": "public",
+    "Straßenverkehr": "street",
+    "Weg": "street",
+    "Platz": "street",
+}
+BUILT = ("home", "farm", "public")
 
 
 class ParcelError(ValueError):
@@ -123,6 +140,11 @@ def _open(file: Path) -> sqlite3.Connection:
     return db
 
 
+def _has_kinds(db: sqlite3.Connection) -> bool:
+    """Bis 0.3.1 geladene Dateien kennen die Art noch nicht"""
+    return any(row[1] == "kind" for row in db.execute("PRAGMA table_info(parcels)"))
+
+
 def _loaded() -> list[Path]:
     return [f for key in districts() if (f := _file(key)).is_file()]
 
@@ -131,8 +153,9 @@ def loaded() -> list[dict]:
     result = []
     for f in _loaded():
         with closing(_open(f)) as db:
+            outdated = not _has_kinds(db)
             count, at = db.execute("SELECT count, loaded_at FROM meta").fetchone()
-        result.append({"key": f.stem, "name": districts()[f.stem].name, "count": count, "loaded_at": at, "bytes": f.stat().st_size})
+        result.append({"key": f.stem, "name": districts()[f.stem].name, "count": count, "loaded_at": at, "bytes": f.stat().st_size, "outdated": outdated})
     return result
 
 
@@ -195,7 +218,16 @@ def _run(key: str) -> None:
             with z.open(f"{key}.gpkg") as src, open(source, "wb") as dst:
                 shutil.copyfileobj(src, dst, 1 << 20)
         archive.unlink()
-        convert(source, tmp / "new.db", lambda p: _progress(percent=p))
+        _progress(step="download", percent=0)
+        _download(f"{LAND_USE}/tn_{key}.zip", archive)
+        _progress(step="convert", percent=0)
+        with zipfile.ZipFile(archive) as z:
+            for part in ("shp", "shx", "dbf"):
+                if z.getinfo(f"Nutzung.{part}").file_size > MAX_UNPACKED:
+                    raise ParcelError("Die Datei ist unerwartet groß")
+                with z.open(f"Nutzung.{part}") as src, open(tmp / f"use.{part}", "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+        convert(source, tmp / "use", tmp / "new.db", lambda p: _progress(percent=p))
         (tmp / "new.db").replace(_file(key))
         _progress(step="done", percent=100)
     except ParcelError as e:
@@ -235,13 +267,49 @@ def _wkb(blob: bytes) -> bytes:
     return blob[8 + (0, 32, 48, 48, 64)[(blob[3] >> 1) & 7]:]
 
 
-def convert(source: Path, target: Path, progress=lambda percent: None) -> None:
+class LandUse:
+    """Bebaute Flächen und Straßen eines Landkreises"""
+
+    def __init__(self, file: Path):
+        shapes, kinds = [], []
+        with shapefile.Reader(str(file), encoding="utf-8") as reader:
+            for i, record in enumerate(reader.iterRecords(fields=["nutzart"])):
+                if kind := KINDS.get(record["nutzart"]):
+                    shapes.append(shapely.geometry.shape(reader.shape(i).__geo_interface__))
+                    kinds.append(kind)
+        self.shapes = shapely.make_valid(np.array(shapes, dtype=object))
+        self.kinds = np.array(kinds)
+        self.tree = shapely.STRtree(self.shapes)
+
+    def _shares(self, geoms: np.ndarray, kinds: Iterable[str]) -> list[np.ndarray]:
+        """Anteil jeder Gruppe an den Flächen"""
+        a, b = self.tree.query(geoms, predicate="intersects")
+        covered = shapely.area(shapely.intersection(geoms[a], self.shapes[b])) / shapely.area(geoms)[a]
+        return [np.bincount(a, covered * (self.kinds[b] == k), len(geoms)) for k in kinds]
+
+    def classify(self, geoms: np.ndarray) -> list[str]:
+        """Gruppe, die mehr als die Hälfte des Flurstücks ausmacht; Straßen nur innerorts"""
+        if not len(self.kinds):
+            return [""] * len(geoms)
+        result = np.full(len(geoms), "", dtype="U10")
+        for kind, share in zip((*BUILT, "street"), self._shares(geoms, (*BUILT, "street")), strict=True):
+            result[share > 0.5] = kind
+        streets = np.flatnonzero(result == "street")
+        if len(streets):
+            # innerorts: mehr als die Hälfte des Randes grenzt an bebaute Flächen
+            edge = shapely.difference(shapely.buffer(geoms[streets], 3), geoms[streets])
+            result[streets[sum(self._shares(edge, BUILT)) <= 0.5]] = ""
+        return result.tolist()
+
+
+def convert(source: Path, land_use: Path, target: Path, progress=lambda percent: None) -> None:
     """GeoPackage eines Landkreises in die eigene, kleinere Datei umrechnen"""
+    use = LandUse(land_use)
     with closing(_open(source)) as src, closing(sqlite3.connect(target)) as dst:
         dst.executescript("""
             PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
             CREATE TABLE meta (count INTEGER NOT NULL, loaded_at TEXT NOT NULL);
-            CREATE TABLE parcels (id INTEGER PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL, geom BLOB NOT NULL);
+            CREATE TABLE parcels (id INTEGER PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL, kind TEXT NOT NULL, geom BLOB NOT NULL);
             CREATE VIRTUAL TABLE bounds USING rtree(id, x1, x2, y1, y2);
         """)
         total = src.execute("SELECT count(*) FROM flurstuecksnaeherung").fetchone()[0]
@@ -249,10 +317,10 @@ def convert(source: Path, target: Path, progress=lambda percent: None) -> None:
         done = 0
         while batch := rows.fetchmany(5000):
             ids = [r[0] for r in batch]
-            geoms = shapely.simplify(shapely.from_wkb([_wkb(r[1]) for r in batch]), SIMPLIFY)
+            geoms = shapely.make_valid(shapely.simplify(shapely.from_wkb([_wkb(r[1]) for r in batch]), SIMPLIFY, preserve_topology=True))
             # ein Punkt sicher innerhalb, daran erkennt die Karte, ob das Flurstück im Revier liegt
             points = shapely.get_coordinates(shapely.point_on_surface(geoms)).tolist()
-            dst.executemany("INSERT INTO parcels VALUES (?, ?, ?, ?)", ((i, *p, g) for i, p, g in zip(ids, points, shapely.to_wkb(geoms), strict=True)))
+            dst.executemany("INSERT INTO parcels VALUES (?, ?, ?, ?, ?)", ((i, *p, k, g) for i, p, k, g in zip(ids, points, use.classify(geoms), shapely.to_wkb(geoms), strict=True)))
             dst.executemany("INSERT INTO bounds VALUES (?, ?, ?, ?, ?)", ((i, b[0], b[2], b[1], b[3]) for i, b in zip(ids, shapely.bounds(geoms).tolist(), strict=True)))
             done += len(batch)
             progress(min(99, done * 100 // max(total, 1)))
@@ -272,7 +340,8 @@ def _in_box(columns: str, box: Iterable[float], limit: int) -> list[tuple]:
     rows: list[tuple] = []
     for f in _loaded():
         with closing(_open(f)) as db:
-            rows += db.execute(f"SELECT {columns} {IN_BOX}", (x1, x2, y1, y2, limit + 1 - len(rows))).fetchall()
+            wanted = columns if _has_kinds(db) else columns.replace("p.kind", "''")
+            rows += db.execute(f"SELECT {wanted} {IN_BOX}", (x1, x2, y1, y2, limit + 1 - len(rows))).fetchall()
         if len(rows) > limit:
             raise ParcelError("Zu viele Flurstücke – bitte näher heranzoomen")
     return rows
@@ -280,14 +349,14 @@ def _in_box(columns: str, box: Iterable[float], limit: int) -> list[tuple]:
 
 def in_view(west: float, south: float, east: float, north: float) -> list[dict]:
     corners = to_utm(np.array([(west, south), (west, north), (east, south), (east, north)]))
-    rows = _in_box("p.id, p.x, p.y, p.geom", [*corners.min(axis=0), *corners.max(axis=0)], MAX_SHOWN)
+    rows = _in_box("p.id, p.x, p.y, p.geom, p.kind", [*corners.min(axis=0), *corners.max(axis=0)], MAX_SHOWN)
     if not rows:
         return []
     geoms = shapely.from_wkb([r[3] for r in rows])
     hectares = np.round(shapely.area(geoms) / 10_000, 4).tolist()
     points = to_lonlat(np.array([r[1:3] for r in rows])).tolist()
     shapes = shapely.transform(geoms, to_lonlat)
-    return [{"id": r[0], "point": p, "ha": h, "shape": _coordinates(g)} for r, p, h, g in zip(rows, points, hectares, shapes, strict=True)]
+    return [{"id": r[0], "point": p, "ha": h, "kind": r[4], "shape": _coordinates(g)} for r, p, h, g in zip(rows, points, hectares, shapes, strict=True)]
 
 
 def _by_id(ids: list[int]) -> np.ndarray:
@@ -298,7 +367,8 @@ def _by_id(ids: list[int]) -> np.ndarray:
             found += [r[0] for r in db.execute("SELECT geom FROM parcels WHERE id IN (SELECT value FROM json_each(?))", (wanted,))]
     if len(found) != len(set(ids)):
         raise ParcelError("Die Flurstücke wurden inzwischen neu geladen – bitte noch einmal auswählen")
-    return shapely.from_wkb(found)
+    # vor 0.3.2 geladene Dateien enthalten vereinzelt ungültige Flächen
+    return shapely.make_valid(shapely.from_wkb(found))
 
 
 def _grow(geometry, distance: float):
@@ -322,21 +392,39 @@ def _fill_gaps(area, before) -> MultiPolygon:
     return MultiPolygon(result)
 
 
+def _area(boundary: list) -> MultiPolygon:
+    area = MultiPolygon([(p[0], p[1:]) for p in boundary])
+    west, south, east, north = area.bounds
+    if west < 5 or east > 17 or south < 45 or north > 53:
+        raise ParcelError("Flurstücke gibt es nur für Bayern")
+    return _polygons(shapely.make_valid(shapely.transform(area, to_utm)))
+
+
+def by_kind(boundary: list, kinds: list[str]) -> list[dict]:
+    """Flurstücke dieser Gruppen, die in der Grenze liegen"""
+    area = _area(boundary)
+    if area.is_empty:
+        return []
+    rows = _in_box("p.id, p.x, p.y, p.geom, p.kind", area.bounds, MAX_SNAPPED)
+    rows = [r for r in rows if r[4] in kinds]
+    if not rows and any(d["outdated"] for d in loaded()):
+        raise ParcelError("Die geladenen Flurstücke kennen die Art noch nicht – bitte den Landkreis neu laden (Verwaltung → Einstellungen)")
+    if not rows:
+        return []
+    inside = shapely.contains_xy(area, [r[1:3] for r in rows])
+    hectares = np.round(shapely.area(shapely.from_wkb([r[3] for r in rows])) / 10_000, 4).tolist()
+    return [{"id": r[0], "ha": h, "kind": r[4]} for r, h, i in zip(rows, hectares, inside, strict=True) if i]
+
+
 def merge(boundary: list | None, add: list[int], remove: list[int], snap: bool) -> list | None:
     """Flurstücke zur Grenze dazunehmen und abziehen.
 
     `snap` ersetzt die Grenze vorher durch alle Flurstücke, die zu mehr als der Hälfte darin liegen.
     """
-    area = shapely.MultiPolygon()
-    if boundary:
-        area = shapely.MultiPolygon([(p[0], p[1:]) for p in boundary])
-        west, south, east, north = area.bounds
-        if west < 5 or east > 17 or south < 45 or north > 53:
-            raise ParcelError("Flurstücke gibt es nur für Bayern")
-        area = _polygons(shapely.make_valid(shapely.transform(area, to_utm)))
+    area = _area(boundary) if boundary else MultiPolygon()
     before = area
     if snap and not area.is_empty:
-        geoms = shapely.from_wkb([r[0] for r in _in_box("p.geom", area.bounds, MAX_SNAPPED)])
+        geoms = shapely.make_valid(shapely.from_wkb([r[0] for r in _in_box("p.geom", area.bounds, MAX_SNAPPED)]))
         shapely.prepare(area)
         geoms = geoms[shapely.intersects(area, geoms)] if len(geoms) else geoms
         inside = shapely.area(shapely.intersection(geoms, area)) > shapely.area(geoms) / 2 if len(geoms) else []

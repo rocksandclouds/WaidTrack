@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .. import parcels, security
 from ..models import Facility
-from ..schemas import BoundaryIn, FacilityIn, FacilityOut, Lat, Lon, ParcelMerge, ParcelOut, TerritoryMap
+from ..schemas import BoundaryIn, FacilityIn, FacilityOut, Lat, Lon, ParcelFound, ParcelMerge, ParcelOut, ParcelSearch, TerritoryMap
 from .deps import Access, Db, client_ip, territory_access
 
 router = APIRouter(prefix="/api/territories/{territory_id}", tags=["territory"])
@@ -49,6 +49,14 @@ def list_parcels(_: EditTerritory, west: Lon, south: Lat, east: Lon, north: Lat)
     # am Handy zählt die Datenmenge
     body = gzip.compress(_parcel_list.dump_json(_parcel_list.validate_python(found)), 5)
     return Response(body, media_type="application/json", headers={"Content-Encoding": "gzip"})
+
+
+@router.post("/parcels/by-kind", response_model=list[ParcelFound])
+def parcels_by_kind(body: ParcelSearch, _: EditTerritory):
+    try:
+        return parcels.by_kind(body.model_dump(mode="json")["boundary"], body.kinds)
+    except parcels.ParcelError as e:
+        raise HTTPException(422, str(e)) from e
 
 
 @router.post("/parcels/merge", response_model=BoundaryIn)

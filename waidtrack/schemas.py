@@ -242,11 +242,24 @@ class ParcelMerge(BoundaryIn):
     snap: bool = False
 
 
-class ParcelOut(BaseModel):
+ParcelKind = Literal["home", "farm", "public", "street"]
+
+
+class ParcelSearch(BaseModel):
+    boundary: Boundary
+    kinds: list[ParcelKind]
+
+
+class ParcelFound(BaseModel):
     id: int
+    ha: float
+    # Gruppe zum Abwählen, siehe parcels.KINDS; leer = Wald, Feld …
+    kind: ParcelKind | Literal[""]
+
+
+class ParcelOut(ParcelFound):
     # liegt sicher innerhalb: daran erkennt die Karte, ob das Flurstück im Revier liegt
     point: tuple[float, float]
-    ha: float
     shape: list[list[list[tuple[float, float]]]]
 
 
@@ -259,6 +272,8 @@ class ParcelDistrictLoaded(ParcelDistrict):
     count: int
     loaded_at: datetime
     bytes: int
+    # vor 0.3.2 geladen: ohne Art
+    outdated: bool
 
 
 class ParcelJob(ORM):

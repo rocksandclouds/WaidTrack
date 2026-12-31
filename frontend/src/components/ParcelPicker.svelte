@@ -5,7 +5,7 @@
   import { boundaryLayer, L, toLatLngs } from "../core/map";
   import { session } from "../core/session.svelte";
   import { toasts } from "../core/toasts.svelte";
-  import type { Boundary, Parcel } from "../core/types";
+  import type { Boundary, Parcel, ParcelInfo, ParcelKind } from "../core/types";
   import Icon from "./Icon.svelte";
 
   let { map, territoryId, start, ondone, oncancel }: {
@@ -24,11 +24,11 @@
   // die Komponente wird für jede Auswahl neu erzeugt
   // svelte-ignore state_referenced_locally
   let base = $state.raw(start);
-  /** angetippte Flurstücke (id → ha), bleiben beim Verschieben der Karte erhalten */
-  let added = $state.raw(new Map<number, number>());
-  let removed = $state.raw(new Map<number, number>());
+  /** angetippte Flurstücke (nach id), bleiben beim Verschieben der Karte erhalten */
+  let added = $state.raw(new Map<number, ParcelInfo>());
+  let removed = $state.raw(new Map<number, ParcelInfo>());
   /** Zustände vor den letzten Änderungen, für „Rückgängig“ */
-  let history = $state.raw<{ added: Map<number, number>; removed: Map<number, number> }[]>([]);
+  let history = $state.raw<{ added: Map<number, ParcelInfo>; removed: Map<number, ParcelInfo> }[]>([]);
   /** Rechteck aufziehen: Flurstücke dazunehmen oder herausnehmen; null = Karte verschieben */
   let box = $state<"add" | "remove" | null>(null);
   let hint = $state("");
@@ -40,7 +40,7 @@
   const shown = new Map<number, { parcel: Parcel; layer: L.Polygon; inside: boolean }>();
   let request = 0;
 
-  const sum = (m: Map<number, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+  const sum = (m: Map<number, ParcelInfo>) => [...m.values()].reduce((total, p) => total + p.ha, 0);
   const changed = $derived(added.size + removed.size > 0);
   const size = $derived(Math.max(0, areaHa(base) + sum(added) - sum(removed)));
 
@@ -50,23 +50,24 @@
   const selected = (id: number, inside: boolean) => added.has(id) || (inside && !removed.has(id));
 
   /** Flurstücke ins Revier nehmen (want) oder herausnehmen */
-  const choose = (ids: number[], want: boolean) => {
+  const choose = (entries: Iterable<{ parcel: ParcelInfo; inside: boolean }>, want: boolean) => {
     const plus = new Map(added);
     const minus = new Map(removed);
     let changes = 0;
-    for (const id of ids) {
-      const entry = shown.get(id);
-      if (!entry || selected(id, entry.inside) === want) continue;
+    for (const { parcel, inside } of entries) {
+      const { id } = parcel;
+      if (selected(id, inside) === want) continue;
       changes++;
       // nur Abweichungen von der Grenze merken
-      if (entry.inside) want ? minus.delete(id) : minus.set(id, entry.parcel.ha);
-      else want ? plus.set(id, entry.parcel.ha) : plus.delete(id);
+      if (inside) want ? minus.delete(id) : minus.set(id, parcel);
+      else want ? plus.set(id, parcel) : plus.delete(id);
     }
-    if (!changes) return;
+    if (!changes) return 0;
     history = [...history.slice(-49), { added, removed }];
     added = plus;
     removed = minus;
     shown.forEach(paint);
+    return changes;
   };
 
   const undo = () => {
@@ -81,7 +82,7 @@
   let dragged = false;
   const toggle = (id: number) => {
     const entry = shown.get(id);
-    if (entry && !busy && !dragged) choose([id], !selected(id, entry.inside));
+    if (entry && !busy && !dragged) choose([entry], !selected(id, entry.inside));
   };
 
   $effect(() => {
@@ -118,8 +119,8 @@
       const bounds = rectangle?.getBounds();
       stop();
       if (!bounds || busy) return;
-      const ids = [...shown.values()].filter(({ parcel: { point: [lon, lat] } }) => bounds.contains([lat, lon])).map(({ parcel }) => parcel.id);
-      choose(ids, mode === "add");
+      const hit = [...shown.values()].filter(({ parcel: { point: [lon, lat] } }) => bounds.contains([lat, lon]));
+      choose(hit, mode === "add");
     };
     map.dragging.disable();
     map.boxZoom.disable();
@@ -216,6 +217,31 @@
     }
   };
 
+  const KINDS: [ParcelKind, string][] = [
+    ["home", "Wohnen"],
+    ["farm", "Hofstellen, gemischte Nutzung"],
+    ["public", "Gewerbe, Öffentliches, Friedhof"],
+    ["street", "Straßen innerorts"],
+  ];
+  let kinds = $state<ParcelKind[]>(["home"]);
+
+  /** im ganzen Revier, nicht nur im sichtbaren Ausschnitt */
+  const dropKinds = async () => {
+    busy = true;
+    try {
+      const found = base.length ? await api.parcelsByKind(territoryId, base, kinds) : [];
+      const count = choose([
+        ...found.map((parcel) => ({ parcel, inside: true })),
+        ...[...added.values()].filter((p) => p.kind && kinds.includes(p.kind)).map((parcel) => ({ parcel, inside: false })),
+      ], false);
+      toasts.message(count ? `${count} Flurstücke abgewählt` : "Nichts mehr abzuwählen");
+    } catch (e) {
+      toasts.error(e);
+    } finally {
+      busy = false;
+    }
+  };
+
   const done = async () => {
     const result = changed ? await merge(false) : base;
     if (result) ondone(result);
@@ -259,6 +285,14 @@
     <button class="btn btn-outline-secondary" disabled={busy} onclick={oncancel}>Zurück</button>
     <button class="btn btn-outline-secondary" disabled={busy || !history.length} onclick={undo}><Icon icon="undo" /> Rückgängig</button>
   </div>
+  <fieldset class="mb-3">
+    <legend class="h6 fs-6 mb-1">Nach Art abwählen</legend>
+    {#each KINDS as [kind, label] (kind)}
+      <div class="form-check mb-0"><input id="pk-{kind}" class="form-check-input" type="checkbox" value={kind} bind:group={kinds} /><label class="form-check-label" for="pk-{kind}">{label}</label></div>
+    {/each}
+    <button class="btn btn-sm btn-outline-secondary mt-2" disabled={busy || !kinds.length || !(base.length || added.size)} onclick={dropKinds}>Im ganzen Revier abwählen</button>
+    <p class="small text-secondary mt-1 mb-0">Nach der amtlichen Nutzung. Was befriedet ist, legt das Jagdrecht fest – bitte das Ergebnis prüfen.</p>
+  </fieldset>
   {#if base.length}
     <button class="btn btn-sm btn-outline-secondary align-self-start" disabled={busy || missing} onclick={snap}><Icon icon="auto_fix_high" /> Ganze Grenze an Flurstücke anpassen</button>
     <p class="small text-secondary mt-1">Für grob gezeichnete Grenzen: übernimmt alle Flurstücke, die zu mehr als der Hälfte darin liegen.</p>

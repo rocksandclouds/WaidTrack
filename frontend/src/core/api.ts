@@ -1,5 +1,5 @@
 import type {
-  AuditEntry, Boundary, Facility, FacilityInput, Me, Parcel, ParcelStatus, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
+  AuditEntry, Boundary, Facility, FacilityInput, Me, Parcel, ParcelInfo, ParcelKind, ParcelStatus, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
   TotpPolicy, UserInfo, UserInput,
 } from "./types";
 
@@ -72,6 +72,8 @@ export const api = {
   saveBoundary: (id: number, boundary: Boundary | null) => put<TerritoryMap>(`/territories/${id}/boundary`, { boundary }),
   parcels: (id: number, box: { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number }) =>
     get<Parcel[]>(`/territories/${id}/parcels?west=${box.getWest()}&south=${box.getSouth()}&east=${box.getEast()}&north=${box.getNorth()}`),
+  parcelsByKind: (id: number, boundary: Boundary, kinds: ParcelKind[]) =>
+    post<ParcelInfo[]>(`/territories/${id}/parcels/by-kind`, { boundary, kinds }),
   mergeParcels: (id: number, body: { boundary: Boundary | null; add: number[]; remove: number[]; snap: boolean }) =>
     post<{ boundary: Boundary | null }>(`/territories/${id}/parcels/merge`, body).then((r) => r.boundary),
   facilities: (id: number) => get<Facility[]>(`/territories/${id}/facilities`),

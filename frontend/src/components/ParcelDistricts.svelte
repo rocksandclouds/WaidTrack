@@ -63,7 +63,7 @@
   <p class="small text-secondary">Damit lässt sich die Reviergrenze durch Antippen von Flurstücken anpassen. Je Landkreis werden bis zu 200 MB geladen und auf etwa die Hälfte verkleinert gespeichert. Liegt das Revier an einer Kreisgrenze, den Nachbarkreis dazu laden.</p>
   {#each status.loaded as d (d.key)}
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-      <div class="me-auto">{d.name}<span class="d-block small text-secondary">{d.count.toLocaleString("de-DE")} Flurstücke · {Math.round(d.bytes / 1e6)} MB · geladen {formatDateTime(d.loaded_at)}</span></div>
+      <div class="me-auto">{d.name}<span class="d-block small text-secondary">{d.count.toLocaleString("de-DE")} Flurstücke · {Math.round(d.bytes / 1e6)} MB · geladen {formatDateTime(d.loaded_at)}{#if d.outdated}<b class="d-block text-danger">Bitte neu laden: die Art (Wohnen, Hofstelle …) fehlt noch.</b>{/if}</span></div>
       <button class="btn btn-sm btn-outline-secondary" disabled={running} onclick={() => load(d.key)}>Neu laden</button>
       <button class="btn btn-sm btn-outline-danger" disabled={running} onclick={() => remove(d.key, d.name)}>Löschen</button>
     </div>
