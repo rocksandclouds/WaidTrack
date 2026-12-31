@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.3.0
+
+* Reviergrenze durch Antippen von Flurstücken anpassen, grob gezeichnete Grenzen auf Flurstücke einrasten lassen
+* Flurstücke (Bayern, Näherung) je Landkreis unter Verwaltung → Einstellungen laden
+
 ## 0.2.0
 
 * Karte mit Luftbild, Gelände- und Straßenkarte; für Bayern Flurstücke und Gemarkungen

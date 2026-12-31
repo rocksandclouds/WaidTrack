@@ -11,7 +11,8 @@
     "totp.reset": "2FA zurückgesetzt", "user.created": "Benutzer angelegt", "user.updated": "Benutzer geändert",
     "user.deleted": "Benutzer gelöscht", "user.link": "Passwort-Link erstellt", "admin.link": "Administrator-Link erstellt",
     "role.created": "Rolle angelegt", "role.updated": "Rolle geändert", "role.deleted": "Rolle gelöscht",
-    "settings.updated": "Einstellung geändert", "boundary.updated": "Reviergrenze", "facility.deleted": "Einrichtung gelöscht",
+    "settings.updated": "Einstellung geändert", "boundary.updated": "Reviergrenze", "parcels.loaded": "Flurstücke geladen",
+    "parcels.deleted": "Flurstücke gelöscht", "facility.deleted": "Einrichtung gelöscht",
   };
   const PAGE = 100;
   let entries = $state<AuditEntry[]>([]);

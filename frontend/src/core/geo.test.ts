@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { areaHa, parseBoundary, toPosition } from "./geo";
+import { areaHa, parseBoundary, pointInBoundary, toPosition } from "./geo";
 import type { LonLat } from "./types";
 
 const RING: LonLat[] = [[11, 48], [11.01, 48], [11.01, 48.01], [11, 48.01], [11, 48]];
@@ -43,4 +43,14 @@ it("berechnet Hektar abzüglich Löcher", () => {
 it("prüft Positionen", () => {
   expect(toPosition(48.12345678, 9.5)).toEqual({ lat: 48.123457, lon: 9.5 });
   for (const [lat, lon] of [[NaN, 9], [91, 9], [48, 181], [0, 0]]) expect(toPosition(lat, lon)).toBeNull();
+});
+
+it("Punkt in der Grenze, Loch ausgenommen", () => {
+  const square = (a: number, b: number): [number, number][] => [[a, a], [b, a], [b, b], [a, b], [a, a]];
+  const boundary = [[square(0, 10), square(4, 6)], [square(20, 21)]];
+  expect(pointInBoundary([1, 1], boundary)).toBe(true);
+  expect(pointInBoundary([5, 5], boundary)).toBe(false);
+  expect(pointInBoundary([20.5, 20.5], boundary)).toBe(true);
+  expect(pointInBoundary([15, 5], boundary)).toBe(false);
+  expect(pointInBoundary([1, 1], [])).toBe(false);
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import ParcelDistricts from "../components/ParcelDistricts.svelte";
   import { api } from "../core/api";
   import { session } from "../core/session.svelte";
   import { toasts } from "../core/toasts.svelte";
@@ -51,4 +52,5 @@
       <div><button class="btn btn-success">Speichern</button></div>
     </form>
   </div>
+  <div class="col-md-6"><ParcelDistricts /></div>
 </div>

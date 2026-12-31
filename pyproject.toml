@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "waidtrack"
-version = "0.2.0"
+version = "0.3.0"
 description = "Self-hosted hunting ground management: map, stands, tasks, harvest and wind"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,8 @@ dependencies = [
     "alembic>=1.13",
     "pydantic-settings>=2.2",
     "argon2-cffi>=23.1",
+    "numpy>=1.26",
+    "shapely>=2.1",
 ]
 
 [project.optional-dependencies]
@@ -27,7 +29,7 @@ waidtrack = "waidtrack.cli:main"
 include = ["waidtrack*"]
 
 [tool.setuptools.package-data]
-waidtrack = ["migrations/*", "migrations/**/*", "web/dist/**/*"]
+waidtrack = ["districts.csv", "migrations/*", "migrations/**/*", "web/dist/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

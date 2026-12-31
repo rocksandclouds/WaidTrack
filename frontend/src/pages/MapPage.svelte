@@ -3,6 +3,7 @@
   import FacilityForm, { type FacilityDraft } from "../components/FacilityForm.svelte";
   import FacilityIcon from "../components/FacilityIcon.svelte";
   import Icon from "../components/Icon.svelte";
+  import ParcelPicker from "../components/ParcelPicker.svelte";
   import { api } from "../core/api";
   import { FACILITY_KINDS } from "../core/facilities";
   import { areaHa, parseBoundary, toPosition } from "../core/geo";
@@ -27,6 +28,9 @@
   let draftHa = $state(0);
   let drawing = $state(false);
   let removing = $state(false);
+
+  /** Ausgangsgrenze, solange Flurstücke gewählt werden */
+  let picking = $state.raw<Boundary | null>(null);
 
   const selected = $derived(facilities.find((f) => f.id === selectedId) ?? null);
   const ha = (n: number) => `${n.toLocaleString("de-DE", { maximumFractionDigits: n < 100 ? 1 : 0 })} ha`;
@@ -240,6 +244,7 @@
   };
   const closeEditor = () => {
     stopModes();
+    picking = null;
     editing?.remove();
     editing = null;
   };
@@ -251,6 +256,17 @@
   const toggleRemoval = () => {
     map?.pm.disableDraw();
     map?.pm.toggleGlobalRemovalMode();
+  };
+
+  const pickParcels = () => {
+    stopModes();
+    const start = drawn();
+    editing!.clearLayers();
+    picking = start;
+  };
+  const endPicking = (result: Boundary) => {
+    picking = null;
+    fill(result);
   };
 
   const importFile = async (e: Event) => {
@@ -287,13 +303,16 @@
   </div>
 
   <div class="wt-panel">
-    {#if editing}
+    {#if picking && map}
+      <ParcelPicker {map} {territoryId} start={picking} ondone={endPicking} oncancel={() => endPicking(picking!)} />
+    {:else if editing}
       <div class="card card-body">
         <h2 class="h6">Reviergrenze bearbeiten</h2>
         <p class="small text-secondary">{drawing ? "Punkte entlang der Grenze antippen, zum Schließen den ersten Punkt antippen." : removing ? "Die Fläche antippen, die weg soll." : "Punkte ziehen; die kleinen Punkte dazwischen fügen neue ein. Rechtsklick oder langes Drücken löscht einen Punkt."}</p>
         <div class="d-flex flex-wrap gap-2 mb-3">
           <button class={["btn", drawing ? "btn-success" : "btn-outline-secondary"]} onclick={draw}><Icon icon="draw" /> {drawing ? "Zeichnen beenden" : "Fläche zeichnen"}</button>
           <label class="btn btn-outline-secondary mb-0"><Icon icon="upload_file" /> Aus Datei<input type="file" class="visually-hidden" accept=".gpx,.kml,.geojson,.json,application/gpx+xml,application/vnd.google-earth.kml+xml,application/geo+json" onchange={importFile} /></label>
+          <button class="btn btn-outline-secondary" onclick={pickParcels}><Icon icon="grid_on" /> Flurstücke wählen</button>
           <button class={["btn", removing ? "btn-danger" : "btn-outline-secondary"]} onclick={toggleRemoval}><Icon icon="delete" /> Fläche löschen</button>
         </div>
         <p class="small text-secondary">Datei: GPX, KML oder GeoJSON; ersetzt die Flächen auf der Karte. Als Hilfe beim Zeichnen lassen sich über das Ebenen-Symbol Flurstücke und Gemarkungen einblenden.</p>

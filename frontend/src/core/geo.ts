@@ -23,6 +23,19 @@ export const areaHa = (boundary: Boundary): number => {
   return boundary.reduce((total, [outer, ...holes]) => total + ring(outer) - holes.reduce((s, h) => s + ring(h), 0), 0) / 10_000;
 };
 
+/** Liegt der Punkt in der Grenze (Löcher zählen nicht dazu)? */
+export const pointInBoundary = ([x, y]: LonLat, boundary: Boundary): boolean => {
+  let inside = false;
+  for (const ring of boundary.flat()) {
+    for (let i = 0; i < ring.length - 1; i++) {
+      const [x1, y1] = ring[i];
+      const [x2, y2] = ring[i + 1];
+      if (y1 > y !== y2 > y && x < x1 + ((y - y1) / (y2 - y1)) * (x2 - x1)) inside = !inside;
+    }
+  }
+  return inside;
+};
+
 const samePoint = (a: LonLat, b: LonLat) => a[0] === b[0] && a[1] === b[1];
 
 /** Ring prüfen, runden und schließen */

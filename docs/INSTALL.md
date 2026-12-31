@@ -84,3 +84,4 @@ Denselben Befehl in der Container-Konsole ausführen oder `bash /opt/waidtrack/d
 
 Täglich nach `/opt/waidtrack/data/backups`. Die Dateien enthalten auch die 2FA-Schlüssel, also vertraulich behandeln.
 Zurückspielen: `systemctl stop waidtrack && waidtrack restore <datei> && waidtrack migrate && systemctl start waidtrack`
+Geladene Flurstücke (`data/parcels`) sind nicht dabei; sie lassen sich unter Verwaltung → Einstellungen neu laden.

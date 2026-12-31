@@ -14,6 +14,7 @@ Aufbau und Bezeichnungen orientieren sich daran.
 
 1. ✅ Grundgerüst, Anmeldung, Rollen/Rechte, Installer (0.1.0)
 2. ✅ Karte: Reviergrenzen (zeichnen, GPX/KML/GeoJSON importieren), Einrichtungen (0.2.0)
+   Flurstücke an- und abwählen (0.3.0)
 3. Aufgaben je Einrichtung mit Material/Werkzeug
 4. Strecke: Fotos (GPS aus EXIF, Pin von Hand änderbar, „Mein Standort“), Einrichtung/Schussposition und Fundort
 5. Wind: Open-Meteo, No-Go-Sektoren je Einrichtung, Zeitregler
@@ -31,7 +32,8 @@ Aufbau und Bezeichnungen orientieren sich daran.
 | Gemeinsam/privat | Einrichtungen, Aufgaben, Grenzen gehören dem Revier; Strecke und WaidLabel-Anbindung dem Benutzer. Strecke ist privat und je Benutzer freigebbar | Wunsch Nutzer |
 | Rechte | Rolle je Benutzer und Revier (`memberships`), Rollen in der DB änderbar, Rechte-Schlüssel fest in `permissions.py`. `users.is_admin` = Systemverwaltung + alle Rechte. Kein Recht zum Lesen fremder Strecken | Wunsch Nutzer |
 | Karte | Leaflet + Geoman (Grenze zeichnen), eigener Chunk, erst mit `pages/MapPage.svelte` geladen (`core/map.ts`). Luftbild Bayern/Esri/OSM/OpenTopoMap, dazu WMS der BVV (CC BY 4.0): Flurstücke (ab Zoom 16) und Gemarkungen. Reviergrenzen gibt es in Bayern nicht als offene Daten (nur über die Untere Jagdbehörde) | |
-| Reviergrenze | `territories.boundary` = Koordinaten eines GeoJSON-MultiPolygons `[lon, lat]`, Import im Browser (`core/geo.ts`), max. 20.000 Punkte | |
+| Reviergrenze | `territories.boundary` = Koordinaten eines GeoJSON-MultiPolygons `[lon, lat]`, Import im Browser (`core/geo.ts`), max. 20.000 Punkte. |
+| Flurstücke | Amtliche Flächen sind in Bayern nicht frei (nur Kartenbild). `parcels.py` lädt je Landkreis die „Flurstücksnäherung Bayern“ (Minonexus, CC BY 4.0, Namensnennung nötig, nicht amtlich) nach `data/parcels/<kreis>.db` (UTM 32, auf 0,5 m vereinfacht, nicht in der Sicherung). Nur Admins laden. `merge` verrechnet mit shapely, gespeichert wird erst über `PUT /boundary` | in Siebnach 98 % Deckung mit der amtlichen Gemarkung | |
 | Einrichtungen | Arten in `schemas.FacilityKind` und `core/facilities.ts` (eigene Symbole, Farbgruppe); `stand` = Ansitz (Wind). Kein Erdsitz (Wunsch Nutzer) | |
 | Wind | Open-Meteo, Modell DWD ICON-D2 (`minutely_15`: wind_speed_10m, wind_direction_10m, wind_gusts_10m), Abruf über den Server mit Zwischenspeicher. Windy: 990 €/Jahr, Testzugang liefert verfälschte Werte. Raster ~2 km: keine Hangwinde | kostenlos für private Nutzung (Quellenangabe nötig) |
 | WaidLabel | WaidTrack stellt eine **nur lesende** API bereit, WaidLabel holt ab (Server zu Server, Token je Benutzer, feste Fremd-ID je Stück). Feldnamen wie WaidLabel `animals`: species, sex, animal_type, harvested_on, hunter, place, dressed_weight_g, lat/lon. place = Einrichtung, lat/lon = Fundort | WaidTrack führt die Strecke |
@@ -69,7 +71,7 @@ Zeiten: Typ `UTC` (in der DB ohne Zeitzone, in Python mit).
 ## Struktur
 
 ```
-waidtrack/       config, db, models, schemas, permissions, security, seed, backup, cli, migrations/
+waidtrack/       config, db, models, schemas, permissions, security, seed, backup, parcels, cli, migrations/, districts.csv
   web/           app, middleware, deps, routes_{auth,admin,territory}.py, dist/ (gebaut, nicht im Git)
 frontend/src/    core/ (api, session, router, theme, toasts, types), components/, pages/
 deploy/          install.sh (idempotent = Update), update.sh, backup.sh, build-frontend.sh, systemd/, pve/waidtrack-lxc.sh

@@ -1,14 +1,16 @@
-"""Karte: Reviergrenze und Einrichtungen"""
+"""Karte: Reviergrenze, Flurstücke und Einrichtungen"""
 
+import gzip
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import security
+from .. import parcels, security
 from ..models import Facility
-from ..schemas import BoundaryIn, FacilityIn, FacilityOut, TerritoryMap
+from ..schemas import BoundaryIn, FacilityIn, FacilityOut, Lat, Lon, ParcelMerge, ParcelOut, TerritoryMap
 from .deps import Access, Db, client_ip, territory_access
 
 router = APIRouter(prefix="/api/territories/{territory_id}", tags=["territory"])
@@ -30,6 +32,31 @@ def set_boundary(body: BoundaryIn, request: Request, access: EditTerritory, db: 
     security.audit(db, "boundary.updated", username=access.user.username, detail=detail, ip=client_ip(request))
     db.commit()
     return access.territory
+
+
+# Flurstücke ändern nichts am Revier: gespeichert wird erst mit PUT /boundary
+
+_parcel_list = TypeAdapter(list[ParcelOut])
+
+
+@router.get("/parcels", response_model=list[ParcelOut])
+def list_parcels(_: EditTerritory, west: Lon, south: Lat, east: Lon, north: Lat):
+    """Flurstücke im Kartenausschnitt; ohne geladenen Landkreis leer"""
+    try:
+        found = parcels.in_view(west, south, east, north)
+    except parcels.ParcelError as e:
+        raise HTTPException(422, str(e)) from e
+    # am Handy zählt die Datenmenge
+    body = gzip.compress(_parcel_list.dump_json(_parcel_list.validate_python(found)), 5)
+    return Response(body, media_type="application/json", headers={"Content-Encoding": "gzip"})
+
+
+@router.post("/parcels/merge", response_model=BoundaryIn)
+def merge_parcels(body: ParcelMerge, _: EditTerritory):
+    try:
+        return {"boundary": parcels.merge(body.model_dump(mode="json")["boundary"], body.add, body.remove, body.snap)}
+    except parcels.ParcelError as e:
+        raise HTTPException(422, str(e)) from e
 
 
 # ------------------------------------------------------------------ Einrichtungen

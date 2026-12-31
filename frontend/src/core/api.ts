@@ -1,5 +1,5 @@
 import type {
-  AuditEntry, Boundary, Facility, FacilityInput, Me, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
+  AuditEntry, Boundary, Facility, FacilityInput, Me, Parcel, ParcelStatus, PasswordLink, Permission, Role, RoleInput, SessionInfo, Territory, TerritoryMap,
   TotpPolicy, UserInfo, UserInput,
 } from "./types";
 
@@ -70,6 +70,10 @@ export const api = {
 
   territory: (id: number) => get<TerritoryMap>(`/territories/${id}`),
   saveBoundary: (id: number, boundary: Boundary | null) => put<TerritoryMap>(`/territories/${id}/boundary`, { boundary }),
+  parcels: (id: number, box: { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number }) =>
+    get<Parcel[]>(`/territories/${id}/parcels?west=${box.getWest()}&south=${box.getSouth()}&east=${box.getEast()}&north=${box.getNorth()}`),
+  mergeParcels: (id: number, body: { boundary: Boundary | null; add: number[]; remove: number[]; snap: boolean }) =>
+    post<{ boundary: Boundary | null }>(`/territories/${id}/parcels/merge`, body).then((r) => r.boundary),
   facilities: (id: number) => get<Facility[]>(`/territories/${id}/facilities`),
   createFacility: (id: number, f: FacilityInput) => post<Facility>(`/territories/${id}/facilities`, f),
   updateFacility: (id: number, facilityId: number, f: FacilityInput) =>
@@ -92,5 +96,9 @@ export const api = {
   renameTerritory: (id: number, name: string) => put<Territory>(`/admin/territories/${id}`, { name }),
   settings: () => get<{ require_totp: TotpPolicy }>("/admin/settings"),
   saveSettings: (require_totp: TotpPolicy) => put<{ require_totp: TotpPolicy }>("/admin/settings", { require_totp }),
+  parcelStatus: () => get<ParcelStatus>("/admin/parcels"),
+  parcelDistricts: () => get<{ key: string; name: string }[]>("/admin/parcels/districts"),
+  loadParcels: (key: string) => post<ParcelStatus>(`/admin/parcels/${key}`),
+  deleteParcels: (key: string) => del(`/admin/parcels/${key}`),
   audit: (before?: number) => get<AuditEntry[]>(`/admin/audit${before === undefined ? "" : `?before=${before}`}`),
 };

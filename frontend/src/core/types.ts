@@ -86,6 +86,20 @@ export interface TerritoryMap extends Territory {
   boundary: Boundary | null;
 }
 
+/** Flurstück (Näherung, siehe waidtrack/parcels.py) */
+export interface Parcel {
+  id: number;
+  /** liegt sicher innerhalb */
+  point: LonLat;
+  ha: number;
+  shape: Boundary;
+}
+
+export interface ParcelStatus {
+  loaded: { key: string; name: string; count: number; loaded_at: string; bytes: number }[];
+  job: { key: string; name: string; step: "download" | "convert" | "done" | "failed"; percent: number; error: string } | null;
+}
+
 export type FacilityKind = "highseat" | "ladder" | "drive_stand" | "bait" | "salt" | "feeder" | "camera" | "other";
 
 export interface FacilityInput {

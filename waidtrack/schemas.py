@@ -231,6 +231,49 @@ class TerritoryMap(ORM):
     boundary: Boundary | None
 
 
+ParcelIds = Annotated[list[int], Field(max_length=5000)]
+
+
+class ParcelMerge(BoundaryIn):
+    """Flurstücke zur Grenze dazunehmen und abziehen; snap = Grenze vorher an die Flurstücke anpassen"""
+
+    add: ParcelIds = []
+    remove: ParcelIds = []
+    snap: bool = False
+
+
+class ParcelOut(BaseModel):
+    id: int
+    # liegt sicher innerhalb: daran erkennt die Karte, ob das Flurstück im Revier liegt
+    point: tuple[float, float]
+    ha: float
+    shape: list[list[list[tuple[float, float]]]]
+
+
+class ParcelDistrict(BaseModel):
+    key: str
+    name: str
+
+
+class ParcelDistrictLoaded(ParcelDistrict):
+    count: int
+    loaded_at: datetime
+    bytes: int
+
+
+class ParcelJob(ORM):
+    key: str
+    name: str
+    step: Literal["download", "convert", "done", "failed"]
+    percent: int
+    error: str
+
+
+class ParcelStatus(BaseModel):
+    loaded: list[ParcelDistrictLoaded]
+    job: ParcelJob | None
+
+
 class FacilityIn(BaseModel):
     kind: FacilityKind
     name: Name

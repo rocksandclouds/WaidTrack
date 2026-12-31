@@ -1,16 +1,16 @@
-"""Systemverwaltung: Benutzer, Rollen, Reviere, Einstellungen, Protokoll (nur Administratoren)."""
+"""Systemverwaltung: Benutzer, Rollen, Reviere, Einstellungen, Flurstücke, Protokoll (nur Administratoren)."""
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import security
+from .. import parcels, security
 from ..models import AuditEntry, Membership, Role, Territory, User
 from ..permissions import PERMISSIONS
 from ..schemas import (
-    AuditOut, LinkOut, PermissionOut, RoleIn, RoleOut, SystemSettings, TerritoryIn, TerritoryOut, UserCreate,
-    UserCreated, UserIn, UserOut,
+    AuditOut, LinkOut, ParcelDistrict, ParcelStatus, PermissionOut, RoleIn, RoleOut, SystemSettings, TerritoryIn,
+    TerritoryOut, UserCreate, UserCreated, UserIn, UserOut,
 )
 from ..seed import get_setting, set_setting
 from .deps import Admin, Db, client_ip
@@ -176,7 +176,7 @@ def delete_role(role_id: int, request: Request, auth: Admin, db: Db):
     db.commit()
 
 
-# ------------------------------------------------------------------ Reviere, Einstellungen, Protokoll
+# ------------------------------------------------------------------ Reviere, Einstellungen, Flurstücke, Protokoll
 
 
 @router.get("/territories", response_model=list[TerritoryOut])
@@ -204,6 +204,42 @@ def write_settings(body: SystemSettings, request: Request, auth: Admin, db: Db):
     security.audit(db, "settings.updated", username=auth.user.username, detail=detail, ip=client_ip(request))
     db.commit()
     return body
+
+
+@router.get("/parcels", response_model=ParcelStatus)
+def parcel_status(_: Admin):
+    return {"loaded": parcels.loaded(), "job": parcels.job()}
+
+
+@router.get("/parcels/districts", response_model=list[ParcelDistrict])
+def parcel_districts(_: Admin):
+    return [{"key": d.key, "name": d.name} for d in parcels.districts().values()]
+
+
+def _district(key: str) -> str:
+    if key not in parcels.districts():
+        raise HTTPException(404, "Landkreis nicht gefunden")
+    return parcels.districts()[key].name
+
+
+@router.post("/parcels/{key}", response_model=ParcelStatus, status_code=202)
+def load_parcels(key: str, request: Request, auth: Admin, db: Db):
+    name = _district(key)
+    try:
+        parcels.start(key)
+    except parcels.ParcelError as e:
+        raise HTTPException(409, str(e)) from e
+    security.audit(db, "parcels.loaded", username=auth.user.username, detail=name, ip=client_ip(request))
+    db.commit()
+    return parcel_status(auth)
+
+
+@router.delete("/parcels/{key}", status_code=204)
+def delete_parcels(key: str, request: Request, auth: Admin, db: Db):
+    name = _district(key)
+    parcels.remove(key)
+    security.audit(db, "parcels.deleted", username=auth.user.username, detail=name, ip=client_ip(request))
+    db.commit()
 
 
 @router.get("/audit", response_model=list[AuditOut])
